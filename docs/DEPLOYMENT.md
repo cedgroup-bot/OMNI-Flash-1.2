@@ -33,3 +33,15 @@ npm run build
 ## Backend note
 
 The existing Cloudflare Worker and D1 migration files are retained for future backend development. The current no-login website does not call the authenticated API. Do not treat the retained API as public or remove its authorization checks without a separate security review.
+
+
+## Cloudflare Pages
+
+The production Pages project is `omni-flash-1-2`.
+
+- Production branch: `feat/open-no-login-website`
+- Build command: `npm run build`
+- Build output directory: `dist`
+- Public URL: https://omni-flash-1-2.pages.dev
+
+The frontend remains open without login. Workspace and task data remains browser-local; it is not a shared multi-user database.
