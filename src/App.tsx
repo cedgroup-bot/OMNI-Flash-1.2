@@ -72,9 +72,9 @@ export default function App() {
       if (data.format !== "omni-flash-backup" || data.version !== 1 || !Array.isArray(data.workspaces) || !Array.isArray(data.tasks)) throw new Error("This is not a supported OMNI Flash backup.");
       const validWorkspaces = data.workspaces.every((w: any) => w && typeof w.id === "string" && typeof w.name === "string" && typeof w.description === "string" && typeof w.createdAt === "string");
       const validTasks = data.tasks.every((t: any) => t && typeof t.id === "string" && typeof t.workspaceId === "string" && typeof t.title === "string" && ["todo", "doing", "done"].includes(t.status) && ["low", "medium", "high"].includes(t.priority) && typeof t.dueDate === "string" && typeof t.createdAt === "string");
-      if (!validWorkspaces || !validTasks || data.tasks.some((t: any) => !data.workspaces!.some((w: any) => w.id === t.workspaceId))) throw new Error("Backup data failed validation.");
+      const workspaces = data.workspaces as Workspace[];\n      const tasks = data.tasks as Task[];\n      if (!validWorkspaces || !validTasks || tasks.some((t) => !workspaces.some((w) => w.id === t.workspaceId))) throw new Error("Backup data failed validation.");
       if (!window.confirm("Replace the current browser data with this backup? Export your current data first if you want to keep it.")) return;
-      const next = { workspaces: data.workspaces as Workspace[], tasks: data.tasks as Task[] };
+      const next = { workspaces, tasks };
       localStorage.setItem(KEY, JSON.stringify(next));
       setStore(next);
       setActiveId(next.workspaces[0]?.id ?? "");
