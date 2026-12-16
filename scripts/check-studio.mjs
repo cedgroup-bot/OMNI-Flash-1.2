@@ -24,6 +24,23 @@ function validateHtml(html, label) {
   assert(html.includes("x-goog-api-key"), label + ": Gemini API key header handling missing");
   assert(html.includes("openrouter/free") && html.includes("openrouter.ai/api/v1/chat/completions"), label + ": OpenRouter free text assistant missing");
   assert(html.includes("omni_openrouter_api_key"), label + ": OpenRouter browser key storage missing");
+  const requiredAssistantIds = [
+    "assistantTask", "assistantNotes", "assistantRun", "assistantStatus",
+    "assistantResult", "assistantUse", "openrouterKey", "saveOpenrouterKey",
+    "clearOpenrouterKey"
+  ];
+  for (const id of requiredAssistantIds) {
+    assert(ids.has(id), label + ": missing OpenRouter assistant control: " + id);
+  }
+  assert(html.includes('model:"openrouter/free"'), label + ": free-model router selection missing");
+  assert(html.includes('Authorization:"Bearer "+openrouterKey'), label + ": OpenRouter bearer authentication missing");
+  assert(html.includes('localStorage.removeItem("omni_openrouter_api_key")'), label + ": OpenRouter key clear action missing");
+  assert(html.includes('return [f]'), label + ": Gemini response_format must be an array");
+  assert(html.includes('previous_interaction_id'), label + ": multi-turn interaction support missing");
+  assert(html.includes('HTTP 429') || html.includes('code===429'), label + ": Gemini rate-limit guidance missing");
+  assert(html.includes('status===429') || html.includes('res.status===429'), label + ": OpenRouter rate-limit guidance missing");
+  assert(!/AIza[0-9A-Za-z_-]{30,}/.test(html), label + ": possible hard-coded Google API key detected");
+  assert(!/sk-or-v1-[0-9a-f]{20,}/i.test(html), label + ": possible hard-coded OpenRouter key detected");
   assert(!/generativelanguage\.googleapis\.com[^"' ]*\?key=/i.test(html), label + ": API key must not be placed in URL");
   return { ids: ids.size, selectors: new Set(selectors).size };
 }
