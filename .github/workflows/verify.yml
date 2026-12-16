@@ -17,6 +17,7 @@ jobs:
       - run: npm install
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run test:studio
       - name: Verify production entry points
         run: |
           test -f dist/index.html
