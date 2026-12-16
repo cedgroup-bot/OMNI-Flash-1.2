@@ -1,31 +1,35 @@
-# Deployment and production checklist
+# OMNI Flash 1.2
 
-## 1. Firebase Authentication
-1. Create or select the Firebase project.
-2. Register a Web App and copy its web configuration into the Vite environment variables.
-3. Enable Email/Password under Authentication → Sign-in method.
-4. Add the production hostname under Authentication → Settings → Authorized domains.
-5. Do not create or expose a service-account private key for this browser/Worker flow.
+OMNI Flash is an open, no-login workspace website for organizing projects and tasks.
 
-The Worker verifies Firebase ID tokens against Google's Secure Token public keys. It does not trust client-supplied user IDs.
+## Current website features
 
-## 2. Cloudflare
-1. Create a D1 database named `omni-flash-db`.
-2. Replace the placeholder `database_id` in `wrangler.jsonc` with the database ID.
-3. Apply migrations: `npx wrangler d1 migrations apply omni-flash-db --remote`.
-4. Build and deploy: `npm ci && npm run build && npx wrangler deploy`.
+- Opens directly to the workspace dashboard; no sign-in or registration screen.
+- Create and manage multiple workspaces.
+- Add tasks with priority and due dates.
+- Move tasks between To do, In progress, and Done.
+- Search and filter tasks.
+- View progress, completed tasks, and overdue tasks.
+- Responsive layout for phones, tablets, and desktop browsers.
 
-## 3. Verification before inviting users
-- Confirm `/api/health` returns healthy.
-- Sign up two distinct Firebase accounts.
-- Create a workspace with account A; confirm account B cannot see or access it.
-- Confirm unauthenticated API calls receive 401.
-- Confirm malformed IDs and invalid payloads receive 400/404.
-- Confirm a member can access only workspaces where membership exists.
-- Test mobile layout, refresh/deep links, sign-out, and expired-token behavior.
+## Data and privacy
 
-## Security model
-Every private API route verifies the bearer token, derives the UID from the verified token, and scopes SQL queries by that UID or a workspace membership join. Never accept an owner UID from the browser as authority.
+This version stores workspace and task data in the browser's local storage on the device being used. No account is required and the website does not send this local workspace data to a server. Data is not automatically synchronized between browsers or devices. Clearing browser site data can erase locally stored work, so export/backup functionality should be added before relying on this for important records.
 
-## Cost note
-This project avoids a paid application dependency, but Cloudflare and Firebase free-tier limits and billing policies can change. No claim of zero-cost unlimited hosting is made. Do not enable paid services without explicit approval.
+## Run locally
+
+```sh
+npm install
+npm run dev
+```
+
+## Verify a production build
+
+```sh
+npm run typecheck
+npm run build
+```
+
+## Backend note
+
+The existing Cloudflare Worker and D1 migration files are retained for future backend development. The current no-login website does not call the authenticated API. Do not treat the retained API as public or remove its authorization checks without a separate security review.
