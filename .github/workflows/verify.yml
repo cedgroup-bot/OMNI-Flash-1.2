@@ -1,7 +1,7 @@
 name: Build and typecheck
 on:
   push:
-    branches: [main]
+    branches: [main, feat/gemini-omni-studio-v3]
   pull_request:
     branches: [main, feat/open-no-login-website, feat/local-data-backup]
 permissions:
