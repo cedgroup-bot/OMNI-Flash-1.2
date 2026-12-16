@@ -16,6 +16,6 @@
       "migrations_dir": "migrations"
     }
   ],
-  "vars": { "FIREBASE_PROJECT_ID": "omni-1-2" },
+  "vars": { "FIREBASE_PROJECT_ID": "omni-1-2-6502c" },
   "observability": { "enabled": true }
 }
