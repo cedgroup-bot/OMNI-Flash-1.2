@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feat/open-no-login-website]
+    branches: [main, feat/open-no-login-website, feat/local-data-backup]
 permissions:
   contents: read
 jobs:
