@@ -28,10 +28,11 @@ async function handle(request:Request,env:Env):Promise<Response>{
  }
  if(path==="/api/workspaces"&&request.method==="POST"){
   const body=await request.json().catch(()=>null) as {name?:unknown;description?:unknown}|null;
-  if(!body||typeof body.name!=="string"||!body.name.trim()||body.name.trim().length>80||typeof (body.description??"")!=="string"||(body.description??"").length>500)return json({error:"Workspace name (1–80 characters) and description (up to 500 characters) are required."},400);
+  const description=body?.description??"";
+  if(!body||typeof body.name!=="string"||!body.name.trim()||body.name.trim().length>80||typeof description!=="string"||description.length>500)return json({error:"Workspace name (1–80 characters) and description (up to 500 characters) are required."},400);
   const wid=id();
   await env.DB.batch([
-   env.DB.prepare("INSERT INTO workspaces(id,name,description,owner_uid) VALUES(?,?,?,?)").bind(wid,body.name.trim(),String(body.description??"").trim(),user.uid),
+   env.DB.prepare("INSERT INTO workspaces(id,name,description,owner_uid) VALUES(?,?,?,?)").bind(wid,body.name.trim(),description.trim(),user.uid),
    env.DB.prepare("INSERT INTO workspace_members(workspace_id,user_uid,role) VALUES(?,?,'owner')").bind(wid,user.uid)
   ]);
   return json({workspace:{id:wid,name:body.name.trim(),description:String(body.description??"").trim(),owner_uid:user.uid}},201);
@@ -57,7 +58,8 @@ async function handle(request:Request,env:Env):Promise<Response>{
    if(!body||!["open","in_progress","done"].includes(String(body.status)))return json({error:"Invalid task status"},400);
    const result=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND workspace_id=?").bind(body.status,taskId,workspaceId).run();
    if(!result.meta.changes)return json({error:"Task not found"},404);
-   const task=await env.DB.prepare("SELECT id,title,details,status FROM tasks WHERE id=? AND workspace_id=?").bind(taskId,workspaceId).first();\n   return json({task});
+   const task=await env.DB.prepare("SELECT id,title,details,status FROM tasks WHERE id=? AND workspace_id=?").bind(taskId,workspaceId).first();
+   return json({task});
   }
  }
  return json({error:"Not found"},404);
