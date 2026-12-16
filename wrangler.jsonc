@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "omni-flash-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "188b9a84-1b17-4f18-b089-b5255169c14f",
       "migrations_dir": "migrations"
     }
   ],
