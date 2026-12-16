@@ -13,7 +13,7 @@ function assert(condition, message) {
 function validateHtml(html, label) {
   assert(html.includes("<title>Gemini Omni 1.2 Flash"), label + ": Studio title missing");
   assert(html.includes("gemini-omni-1.2-flash"), label + ": model identifier missing");
-  assert(html.includes("/v1beta/interactions"), label + ": Interactions API endpoint missing");
+  assert(html.includes("aiplatform.googleapis.com/v1beta1/projects/") && html.includes("/locations/global/interactions"), label + ": Vertex AI Interactions API endpoint missing");
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert(scripts.length === 1, label + ": expected exactly one inline application script");
   new Script(scripts[0][1], { filename: label + "/studio-inline.js" });
@@ -21,7 +21,9 @@ function validateHtml(html, label) {
   const selectors = [...scripts[0][1].matchAll(/\$\(["']([^"']+)["']\)/g)].map((match) => match[1]);
   const missing = [...new Set(selectors)].filter((id) => !ids.has(id));
   assert(missing.length === 0, label + ": missing DOM IDs: " + missing.join(", "));
-  assert(html.includes("x-goog-api-key"), label + ": API key header handling missing");
+  assert(html.includes("x-goog-api-key"), label + ": Gemini API key header handling missing");
+  assert(html.includes("openrouter/free") && html.includes("openrouter.ai/api/v1/chat/completions"), label + ": OpenRouter free text assistant missing");
+  assert(html.includes("omni_openrouter_api_key"), label + ": OpenRouter browser key storage missing");
   assert(!/generativelanguage\.googleapis\.com[^"' ]*\?key=/i.test(html), label + ": API key must not be placed in URL");
   return { ids: ids.size, selectors: new Set(selectors).size };
 }
