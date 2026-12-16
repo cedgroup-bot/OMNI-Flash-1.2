@@ -33,7 +33,7 @@ function validateHtml(html, label) {
     assert(ids.has(id), label + ": missing OpenRouter assistant control: " + id);
   }
   assert(html.includes('model:"openrouter/free"'), label + ": free-model router selection missing");
-  assert(html.includes('Authorization:"Bearer "+openrouterKey'), label + ": OpenRouter bearer authentication missing");
+  assert(html.includes('"Authorization":"Bearer "+openrouterKey'), label + ": OpenRouter bearer authentication missing");
   assert(html.includes('localStorage.removeItem("omni_openrouter_api_key")'), label + ": OpenRouter key clear action missing");
   assert(html.includes('return [f]'), label + ": Gemini response_format must be an array");
   assert(html.includes('previous_interaction_id'), label + ": multi-turn interaction support missing");
