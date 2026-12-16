@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feat/open-no-login-website]
+    branches: [main, feat/open-no-login-website, feat/local-data-backup]
 permissions:
   contents: read
 jobs:
@@ -17,3 +17,7 @@ jobs:
       - run: npm install
       - run: npm run typecheck
       - run: npm run build
+      - name: Check standalone studio JavaScript syntax
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; const html = fs.readFileSync("studio.html", "utf8"); const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)]; if (scripts.length !== 1) throw new Error("Expected exactly one inline application script"); fs.writeFileSync("/tmp/omni-studio.js", scripts[0][1]);'
+          node --check /tmp/omni-studio.js
