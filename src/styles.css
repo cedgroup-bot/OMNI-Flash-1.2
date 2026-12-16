@@ -5,3 +5,9 @@
 @media(max-width:480px){.saved-indicator{display:none}.top-add{padding:9px 11px;font-size:10px}.hero{padding:22px 18px}.hero h1{font-size:30px}.hero-actions{flex-wrap:wrap}.section-heading{align-items:flex-start;gap:8px}.muted-note{max-width:130px;text-align:right;line-height:1.4}.stats-grid{gap:8px}.stat-card{padding:12px}.stat-trend{font-size:7px}.stat-card>strong{font-size:24px}.stat-foot{font-size:8px}.page-title-row{align-items:flex-start;gap:12px}.page-title-row>.button-primary{white-space:nowrap;padding:9px}.page-title-row h1{font-size:25px}.task-toolbar{flex-direction:column}.search-box{width:100%}.workspace-select select{max-width:none;flex:1}.task-row{gap:7px}.priority{display:none}.status-select{max-width:90px}.delete-task{padding:4px}.workspace-grid{grid-template-columns:1fr}.footer{flex-direction:column;gap:7px}.form-split{grid-template-columns:1fr}}
 
 @media(max-width:760px){.nav-list{display:flex;gap:5px;margin:0 0 2px}.nav-link{flex:1;justify-content:center;padding:9px 5px;font-size:10px;gap:6px}.nav-count{display:none}.space-caption{display:none}}
+
+
+/* Local backup and storage feedback */
+.backup-button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;white-space:nowrap}
+.storage-warning{margin:12px 0 0;padding:11px 13px;border:1px solid #8b6b3e;border-radius:8px;background:#33291c;color:#f0d19a;font-size:11px;line-height:1.5}
+@media(max-width:480px){.backup-button{padding:8px 9px;font-size:9px}.topbar-actions{gap:7px}}

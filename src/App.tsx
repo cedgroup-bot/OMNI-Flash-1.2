@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { ArrowUpRight, Check, CheckCircle2, ChevronDown, Circle, Clock3, Command, Folder, FolderPlus, LayoutDashboard, ListTodo, Plus, Search, Sparkles, Target, Trash2, X, Zap } from "lucide-react";
 
 type Status = "todo" | "doing" | "done";
@@ -30,8 +30,16 @@ export default function App() {
   const [priority, setPriority] = useState<Task["priority"]>("medium");
   const [dueDate, setDueDate] = useState("");
   const [toast, setToast] = useState("");
+  const [storageWarning, setStorageWarning] = useState("");
 
-  useEffect(() => { localStorage.setItem(KEY, JSON.stringify(store)); }, [store]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(store));
+      setStorageWarning("");
+    } catch {
+      setStorageWarning("Browser storage is unavailable or full. Export a backup before leaving this page.");
+    }
+  }, [store]);
   useEffect(() => { if (!store.workspaces.some(w => w.id === activeId)) setActiveId(store.workspaces[0]?.id ?? ""); }, [store.workspaces, activeId]);
   const active = store.workspaces.find(w => w.id === activeId) ?? null;
   const activeTasks = useMemo(() => store.tasks.filter(t => t.workspaceId === activeId), [store.tasks, activeId]);
@@ -40,7 +48,46 @@ export default function App() {
   const doneCount = store.tasks.filter(t => t.status === "done").length;
   const overdueCount = store.tasks.filter(overdue).length;
   const recent = [...store.tasks].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,5);
+
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2400); }
+  function exportBackup() {
+    const payload = { format: "omni-flash-backup", version: 1, exportedAt: new Date().toISOString(), ...store };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "omni-flash-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    link.click();
+    URL.revokeObjectURL(url);
+    notify("Backup exported");
+  }
+  async function importBackup(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error("Backup file is larger than 5 MB.");
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== "object") throw new Error("Invalid backup file.");
+      const data = parsed as { format?: unknown; version?: unknown; workspaces?: unknown; tasks?: unknown };
+      if (data.format !== "omni-flash-backup" || data.version !== 1 || !Array.isArray(data.workspaces) || !Array.isArray(data.tasks)) throw new Error("This is not a supported OMNI Flash backup.");
+      const validWorkspaces = data.workspaces.every((w: any) => w && typeof w.id === "string" && typeof w.name === "string" && typeof w.description === "string" && typeof w.createdAt === "string");
+      const validTasks = data.tasks.every((t: any) => t && typeof t.id === "string" && typeof t.workspaceId === "string" && typeof t.title === "string" && ["todo", "doing", "done"].includes(t.status) && ["low", "medium", "high"].includes(t.priority) && typeof t.dueDate === "string" && typeof t.createdAt === "string");
+      const workspaces = data.workspaces as Workspace[];
+      const tasks = data.tasks as Task[];
+      if (!validWorkspaces || !validTasks || tasks.some((t) => !workspaces.some((w) => w.id === t.workspaceId))) throw new Error("Backup data failed validation.");
+      if (!window.confirm("Replace the current browser data with this backup? Export your current data first if you want to keep it.")) return;
+      const next = { workspaces, tasks };
+      localStorage.setItem(KEY, JSON.stringify(next));
+      setStore(next);
+      setActiveId(next.workspaces[0]?.id ?? "");
+      setPage("overview");
+      notify("Backup restored");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not restore this backup.");
+    } finally {
+      event.target.value = "";
+    }
+  }
   function addWorkspace(e: FormEvent) {
     e.preventDefault(); if (!workspaceName.trim()) return;
     const item = { id: uid(), name: workspaceName.trim(), description: workspaceDescription.trim(), createdAt: new Date().toISOString() };
@@ -72,8 +119,8 @@ export default function App() {
       <div className="workspace-nav">{store.workspaces.map(w => <button key={w.id} className={activeId === w.id ? "space-link selected" : "space-link"} onClick={() => { setActiveId(w.id); setPage("tasks"); }}><span className="space-dot"/><span>{w.name}</span></button>)}</div>
       <div className="sidebar-bottom"><div className="local-note"><span className="local-dot"/><span><b>Private on this device</b><small>Saved in this browser only.</small></span></div><div className="sidebar-version">OMNI FLASH <span>VERSION 1.2</span></div></div>
     </aside>
-    <main className="main-area">
-      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> {heading}</div><div className="topbar-actions"><div className="saved-indicator"><span/> Saved locally</div><button className="top-add" onClick={() => setTaskOpen(true)}><Plus size={16}/> New task</button></div></header>
+    <main className="main-area">{storageWarning && <div role="alert" className="storage-warning">{storageWarning}</div>}
+      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> {heading}</div><div className="topbar-actions"><div className="saved-indicator"><span/> Saved locally</div><button className="button-ghost backup-button" onClick={exportBackup} title="Download a JSON backup">Export</button><label className="button-ghost backup-button import-button">Import<input type="file" accept="application/json,.json" onChange={importBackup} hidden/></label><button className="top-add" onClick={() => setTaskOpen(true)}><Plus size={16}/> New task</button></div></header>
       {page === "overview" && <div className="page-content">
         <section className="hero"><div className="hero-copy"><div className="eyebrow"><Sparkles size={13}/> YOUR PERSONAL COMMAND CENTER</div><h1>Make room for<br/><em>great things.</em></h1><p>One clear place to organize your work, focus your energy, and keep moving.</p><div className="hero-actions"><button className="button-primary" onClick={() => setTaskOpen(true)}><Plus size={16}/> Add a task</button><button className="button-ghost" onClick={() => setWorkspaceOpen(true)}>Create workspace <ArrowUpRight size={15}/></button></div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-orb"><Zap size={36}/></div><div className="floating-card float-top"><span className="float-check"><Check size={12}/></span> Stay in flow</div><div className="floating-card float-bottom"><Target size={15}/> One step at a time</div></div></section>
         <div className="section-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Your progress</h2></div><span className="muted-note">A snapshot of all your workspaces</span></div>
