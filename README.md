@@ -26,3 +26,28 @@ npm run build
 ```
 
 The existing authenticated Worker API is retained for possible future backend use; this frontend does not call it. Its authorization checks should remain in place.
+
+## Gemini Omni video studio
+
+The website includes a standalone video-generation studio at `/studio.html`, also linked from the workspace header. It uses the Gemini Interactions API with `gemini-omni-1.2-flash` for video generation and supported follow-up operations.
+
+1. Open **AI Video Studio** from the workspace header.
+2. Open **Settings** and enter your own Gemini API key.
+3. Write a prompt, optionally add reference images or start/end frames, and choose the generation settings.
+4. Generate and review the returned video. Follow-up edit, extension, and upscale actions require the previous interaction to remain available.
+
+**API key security:** The key is stored in this browser's `localStorage` and sent directly to Google's API. It is not read from GitHub Actions Secrets and must not be embedded in the public website. Anyone with access to this browser profile or page can potentially retrieve it. A shared public deployment needs a server-side proxy with a protected secret instead.
+
+**Google service costs:** Video generation is a Google API operation and may require an eligible paid tier, billing, or credits. The website itself does not add a separate subscription or billing system. Cloud Storage URI delivery requires a writable `gs://` bucket; the URI alone is not a browser-playable download link.
+
+## Studio validation
+
+Run the production build and Studio smoke tests with:
+
+```sh
+npm run typecheck
+npm run build
+npm run test:studio
+```
+
+The smoke test checks the source and built Studio page, JavaScript syntax, required DOM element references, model/API identifiers, API-key header handling, and the homepage Studio link.
