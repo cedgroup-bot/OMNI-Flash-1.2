@@ -40,6 +40,14 @@ The website includes a standalone video-generation studio at `/studio.html`, als
 
 **Google service costs:** Video generation is a Google API operation and may require an eligible paid tier, billing, or credits. The website itself does not add a separate subscription or billing system. Cloud Storage URI delivery requires a writable `gs://` bucket; the URI alone is not a browser-playable download link.
 
+## Free text AI assistant
+
+The Studio includes an optional OpenRouter text assistant for prompt improvement, storyboards, concept ideas, and sound/dialogue planning. It uses the `openrouter/free` router and requires the user to create and enter their own OpenRouter API key in Studio Settings. The key is stored in that browser's localStorage and sent directly to OpenRouter; do not use a shared or privileged account key on a public/shared device.
+
+OpenRouter's free-model availability and rate limits can change. The current free-variant limit is 20 requests per minute and 50 requests per day for accounts that have not purchased credits; failed attempts count toward the daily cap. This assistant is text-only and does not replace Gemini Omni video generation. See the [OpenRouter free models](https://openrouter.ai/collections/free-models) and [rate limits](https://openrouter.ai/docs/api-reference/limits) documentation.
+
+Cloudflare Workers AI is not enabled in this deployment yet. It requires a Workers AI binding on the Pages project and a protected, abuse-limited server endpoint. It must not be exposed as an unrestricted public proxy, because inference can consume account usage.
+
 ## Studio validation
 
 Run the production build and Studio smoke tests with:
