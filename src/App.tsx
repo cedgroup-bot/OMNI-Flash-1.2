@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowUpRight, Check, CheckCircle2, ChevronDown, Circle, Clock3, Command, Folder, FolderPlus, LayoutDashboard, ListTodo, Plus, Search, Sparkles, Target, Trash2, X, Zap } from "lucide-react";
 
 type Status = "todo" | "doing" | "done";
@@ -41,12 +41,12 @@ export default function App() {
   const overdueCount = store.tasks.filter(overdue).length;
   const recent = [...store.tasks].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,5);
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2400); }
-  function addWorkspace(e: React.FormEvent) {
+  function addWorkspace(e: FormEvent) {
     e.preventDefault(); if (!workspaceName.trim()) return;
     const item = { id: uid(), name: workspaceName.trim(), description: workspaceDescription.trim(), createdAt: new Date().toISOString() };
     setStore(s => ({ ...s, workspaces: [...s.workspaces, item] })); setActiveId(item.id); setWorkspaceName(""); setWorkspaceDescription(""); setWorkspaceOpen(false); setPage("workspaces"); notify("Workspace created");
   }
-  function addTask(e: React.FormEvent) {
+  function addTask(e: FormEvent) {
     e.preventDefault(); if (!taskTitle.trim() || !activeId) return;
     const item: Task = { id: uid(), workspaceId: activeId, title: taskTitle.trim(), status: "todo", priority, dueDate, createdAt: new Date().toISOString() };
     setStore(s => ({ ...s, tasks: [item, ...s.tasks] })); setTaskTitle(""); setPriority("medium"); setDueDate(""); setTaskOpen(false); notify("Task added");
@@ -108,6 +108,6 @@ export default function App() {
 function TaskRow({ task, workspace, onStatus, onDelete }: { task: Task; workspace: string; onStatus: (task: Task, status: Status) => void; onDelete: (task: Task) => void }) {
   return <div className="task-row"><button className={task.status === "done" ? "task-toggle checked" : "task-toggle"} title="Mark complete" onClick={() => onStatus(task, task.status === "done" ? "todo" : "done")}>{task.status === "done" ? <Check size={13}/> : <Circle size={17}/>}</button><div className="task-main"><b className={task.status === "done" ? "task-completed" : ""}>{task.title}</b><small>{workspace}{task.dueDate ? " · Due " + dateLabel(task.dueDate) : ""}</small></div><span className={"priority priority-" + task.priority}>{task.priority}</span><select className="status-select" value={task.status} onChange={e => onStatus(task, e.target.value as Status)} aria-label="Task status"><option value="todo">To do</option><option value="doing">In progress</option><option value="done">Done</option></select><button className="icon-action delete-task" title="Delete task" onClick={() => onDelete(task)}><Trash2 size={15}/></button></div>;
 }
-function EmptyState({ icon, title, detail, action, onAction }: { icon: React.ReactNode; title: string; detail: string; action: string; onAction: () => void }) {
+function EmptyState({ icon, title, detail, action, onAction }: { icon: ReactNode; title: string; detail: string; action: string; onAction: () => void }) {
   return <div className="empty-state"><span className="empty-icon">{icon}</span><b>{title}</b><p>{detail}</p><button className="button-ghost" onClick={onAction}>{action} <ArrowUpRight size={14}/></button></div>;
 }
