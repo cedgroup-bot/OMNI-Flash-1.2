@@ -17,6 +17,12 @@ jobs:
       - run: npm install
       - run: npm run typecheck
       - run: npm run build
+      - name: Verify production entry points
+        run: |
+          test -f dist/index.html
+          if [ -f studio.html ]; then
+            test -f dist/studio.html
+          fi
       - name: Check standalone studio JavaScript syntax
         run: |
           if [ -f studio.html ]; then
