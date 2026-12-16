@@ -57,7 +57,7 @@ async function handle(request:Request,env:Env):Promise<Response>{
    if(!body||!["open","in_progress","done"].includes(String(body.status)))return json({error:"Invalid task status"},400);
    const result=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND workspace_id=?").bind(body.status,taskId,workspaceId).run();
    if(!result.meta.changes)return json({error:"Task not found"},404);
-   return json({task:{id:taskId,status:body.status}});
+   const task=await env.DB.prepare("SELECT id,title,details,status FROM tasks WHERE id=? AND workspace_id=?").bind(taskId,workspaceId).first();\n   return json({task});
   }
  }
  return json({error:"Not found"},404);
