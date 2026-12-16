@@ -17,6 +17,14 @@
 <div class="app">
 <header class="top"><div class="brand"><div class="logo">O</div><div><h1>Gemini Omni 1.2 Flash</h1><div class="muted">VIDEO GENERATION STUDIO · SINGLE FILE</div></div></div><div class="top-actions"><span class="badge">No account UI · API key local</span><button class="btn" id="settingsOpen">⚙ Settings</button></div></header>
 <div class="layout"><main>
+<section class="panel"><div class="head"><h2>00 · Free text AI assistant</h2><span class="badge">OpenRouter · free models</span></div>
+<div class="field"><label for="assistantTask">What should the assistant do?</label><select id="assistantTask"><option value="improve">Improve my video prompt</option><option value="storyboard">Create a shot-by-shot storyboard</option><option value="ideas">Generate creative video concepts</option><option value="sound">Write a sound and dialogue plan</option></select></div>
+<div class="field"><label for="assistantNotes">Extra direction (optional)</label><textarea id="assistantNotes" style="min-height:65px" placeholder="Style, audience, character details, mood, constraints..."></textarea></div>
+<div class="row"><button class="btn primary" id="assistantRun">✦ Run free text assistant</button><button class="btn" id="assistantUse" disabled>Use result as video prompt</button></div>
+<div class="status" id="assistantStatus">Uses OpenRouter's free-model router. Add an OpenRouter key in Settings. This does not generate video.</div>
+<div class="field" style="margin-top:12px"><label for="assistantResult">Assistant result</label><textarea id="assistantResult" style="min-height:150px" placeholder="Your result will appear here..." readonly></textarea></div>
+<div class="footnote">Free model availability and rate limits are controlled by OpenRouter. The free router may select different models over time. Video generation remains on Gemini Omni.</div>
+</section>
 <section class="panel"><div class="head"><h2>01 · Prompt and generation</h2><span class="badge">gemini-omni-1.2-flash</span></div>
 <div class="field"><label for="prompt">Describe your video</label><textarea id="prompt" placeholder="Describe the subject, action, camera, lighting, environment, visual style and audio..."></textarea>
 <div class="tags">
@@ -41,14 +49,18 @@
 <section class="panel"><h2 style="font-size:14px;margin:0 0 12px">Studio details</h2><div class="footnote"><p><b>Model</b><br>gemini-omni-1.2-flash</p><p><b>API</b><br>Gemini Interactions API · v1beta</p><p><b>Duration</b><br>3–15s · first/last frames 3–10s</p><p><b>Video</b><br>MP4 with synchronized generated audio when returned by model</p><p><b>History</b><br>Current browser session only</p><p><b>Security</b><br>API key stored locally in this browser. Do not publish it.</p></div></section></aside></div>
 <footer>Gemini Omni 1.2 Flash Web Studio · HTML, CSS and vanilla JavaScript</footer>
 </div>
-<div class="modal" id="settings"><div class="dialog"><div class="head"><h2>Gemini API settings</h2><button class="btn" id="settingsClose">✕</button></div><label for="apiKey">Gemini API key</label><div class="keyrow"><input id="apiKey" type="password" autocomplete="off" placeholder="Paste your API key"><button class="btn" id="toggleKey">Show</button></div><div class="footnote">Saved only in this browser's localStorage. Browser-side keys can be extracted by anyone with access to this device or page. Never put your GitHub Actions secret into HTML.</div><div class="actions"><button class="btn primary" id="saveKey">Save key</button><button class="btn danger" id="clearKey">Clear key</button></div></div></div>
+<div class="modal" id="settings"><div class="dialog"><div class="head"><h2>Gemini API settings</h2><button class="btn" id="settingsClose">✕</button></div>
+<div class="field"><label for="openrouterKey">OpenRouter API key (free text AI)</label><div class="keyrow"><input id="openrouterKey" type="password" autocomplete="off" placeholder="Paste OpenRouter key"><button class="btn" id="toggleOpenrouterKey">Show</button></div><div class="footnote">Used only for the optional text assistant via openrouter/free. Saved in this browser's localStorage and sent directly to OpenRouter. Never paste a GitHub or Cloudflare secret here.</div></div>
+<div class="actions"><button class="btn primary" id="saveOpenrouterKey">Save OpenRouter key</button><button class="btn danger" id="clearOpenrouterKey">Clear OpenRouter key</button></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<label for="apiKey">Gemini API key</label><div class="keyrow"><input id="apiKey" type="password" autocomplete="off" placeholder="Paste your API key"><button class="btn" id="toggleKey">Show</button></div><div class="footnote">Saved only in this browser's localStorage. Browser-side keys can be extracted by anyone with access to this device or page. Never put your GitHub Actions secret into HTML.</div><div class="actions"><button class="btn primary" id="saveKey">Save key</button><button class="btn danger" id="clearKey">Clear key</button></div></div></div>
 <script>
 "use strict";
 const GOOGLE_CLOUD_PROJECT="384007976545";
 const API="https://aiplatform.googleapis.com/v1beta1/projects/"+GOOGLE_CLOUD_PROJECT+"/locations/global/interactions";
 const MODEL="gemini-omni-1.2-flash";
 const $=id=>document.getElementById(id);
-let key=localStorage.getItem("omni_gemini_api_key")||"",ratio="9:16",refs=Array(6).fill(null),start=null,end=null,clips=[],current=null,busy=false,tick=null,started=0;
+let key=localStorage.getItem("omni_gemini_api_key")||"",openrouterKey=localStorage.getItem("omni_openrouter_api_key")||"",assistantOutput="",ratio="9:16",refs=Array(6).fill(null),start=null,end=null,clips=[],current=null,busy=false,tick=null,started=0;
 function status(msg,type=""){const el=$("status");el.textContent=msg;el.className="status "+type}
 function setBusy(v){busy=v;["generate","edit","upscale","extend"].forEach(id=>$(id).disabled=v||((id==="edit"||id==="upscale"||id==="extend")&&!current));$("progress").classList.toggle("hidden",!v);if(v){started=Date.now();$("elapsed").textContent="Elapsed 0s";clearInterval(tick);tick=setInterval(()=>$("elapsed").textContent="Elapsed "+Math.floor((Date.now()-started)/1000)+"s",1000)}else clearInterval(tick);syncActions()}
 function syncActions(){ $("edit").disabled=busy||!current?.id;$("extend").disabled=busy||!current?.id||current.duration>=30;updateUpscale()}
@@ -96,7 +108,29 @@ $("generate").onclick=runGenerate;$("edit").onclick=runEdit;$("extend").onclick=
 $("download").onclick=()=>{if(!current?.url)return;const a=document.createElement("a");a.href=current.url;a.download="gemini-omni-video.mp4";document.body.append(a);a.click();a.remove()};
 $("newSession").onclick=()=>{if(busy)return;current=null;clips=[];renderHistory();$("output").innerHTML='<div class="empty">New session ready. Generate a new clip.</div>';$("clipBadge").textContent="No clip";$("clipInfo").textContent="";$("download").disabled=true;syncActions();status("New session started.")};
 $("clearHistory").onclick=()=>{if(busy)return;clips=[];current=null;renderHistory();$("output").innerHTML='<div class="empty">Session history cleared.</div>';$("clipBadge").textContent="No clip";$("clipInfo").textContent="";$("download").disabled=true;syncActions()};
-$("settingsOpen").onclick=()=>{$("apiKey").value=key;$("settings").classList.add("show")};$("settingsClose").onclick=()=>$("settings").classList.remove("show");
+
+const OPENROUTER_API="https://openrouter.ai/api/v1/chat/completions";
+function assistantStatus(msg,type=""){const el=$("assistantStatus");el.textContent=msg;el.className="status "+type}
+async function runAssistant(){
+ if(!$("assistantRun")||!openrouterKey){$("settings").classList.add("show");assistantStatus("Add your OpenRouter API key in Settings first.","error");return}
+ const task=$("assistantTask").value,notes=$("assistantNotes").value.trim(),prompt=$("prompt").value.trim();
+ const taskText={improve:"Rewrite and substantially improve the video-generation prompt. Make it visually specific, coherent, cinematic, and suitable for a video model. Preserve the user's intent. Return only the final prompt.",storyboard:"Create a concise shot-by-shot storyboard for a short video. Include shot duration, camera movement, subject action, composition, lighting, and transitions. Keep total duration within 15 seconds.",ideas:"Generate five distinct, production-ready short video concepts. Include a one-line hook and a visual direction for each.",sound:"Create a practical sound and dialogue plan with ambience, sound effects, music mood, and optional concise dialogue. Align audio events with visible actions."}[task];
+ const messages=[{role:"system",content:"You are a professional film director and video-prompt designer. Be concrete, visually descriptive, internally consistent, and concise. Do not claim to generate or render media."},{role:"user",content:taskText+"\n\nCurrent video prompt:\n"+(prompt||"(No prompt supplied)")+"\n\nAdditional direction:\n"+(notes||"(None)")+"\n\nRespect the model's 3–15 second duration range where relevant."}];
+ $("assistantRun").disabled=true;assistantStatus("Contacting OpenRouter's free-model router…");
+ try{
+  const res=await fetch(OPENROUTER_API,{method:"POST",headers:{"Authorization":"Bearer "+openrouterKey,"Content-Type":"application/json","HTTP-Referer":location.origin,"X-Title":"OMNI Flash 1.2 Studio"},body:JSON.stringify({model:"openrouter/free",messages,temperature:0.7,max_tokens:1400})});
+  const raw=await res.text();let data;try{data=raw?JSON.parse(raw):{}}catch{data={error:{message:raw}}}
+  if(!res.ok){const m=data?.error?.message||"OpenRouter request failed.";if(res.status===401)throw Error("OpenRouter rejected this key. Check the key in Settings.");if(res.status===402)throw Error("OpenRouter reports insufficient credits or an account restriction. Confirm the selected model is a free variant.");if(res.status===429)throw Error("OpenRouter free-model rate limit reached. Free requests are limited; wait and try later. "+m);throw Error("OpenRouter HTTP "+res.status+": "+m)}
+  const output=data?.choices?.[0]?.message?.content;
+  assistantOutput=typeof output==="string"?output:Array.isArray(output)?output.map(x=>x.text||"").join("\n"):"";
+  if(!assistantOutput.trim())throw Error("The selected free model returned an empty response.");
+  $("assistantResult").value=assistantOutput;$("assistantUse").disabled=false;
+  const model=data?.model||"free model";assistantStatus("Completed using "+model+". Review the result, then use it as your video prompt.","ok");
+ }catch(e){assistantStatus(e.message||"Text assistant failed.","error")}finally{$("assistantRun").disabled=false}
+}
+$("assistantRun").onclick=runAssistant;
+$("assistantUse").onclick=()=>{if(!assistantOutput)return;$("prompt").value=assistantOutput;$("prompt").focus();status("Assistant result copied into the video prompt. Review it before generating.","ok")};
+$("settingsOpen").onclick=()=>{$("apiKey").value=key;$("settings").classList.add("show")};$("openrouterKey").value=openrouterKey; $("toggleOpenrouterKey").onclick=()=>{$("openrouterKey").type=$("openrouterKey").type==="password"?"text":"password";$("toggleOpenrouterKey").textContent=$("openrouterKey").type==="password"?"Show":"Hide"}; $("saveOpenrouterKey").onclick=()=>{const v=$("openrouterKey").value.trim();if(!v)return assistantStatus("Paste an OpenRouter key first.","error");openrouterKey=v;localStorage.setItem("omni_openrouter_api_key",openrouterKey);$("settings").classList.remove("show");assistantStatus("OpenRouter key saved in this browser.","ok")}; $("clearOpenrouterKey").onclick=()=>{openrouterKey="";localStorage.removeItem("omni_openrouter_api_key");$("openrouterKey").value="";assistantStatus("OpenRouter key cleared from this browser.","ok")};$("settingsClose").onclick=()=>$("settings").classList.remove("show");
 $("toggleKey").onclick=()=>{$("apiKey").type=$("apiKey").type==="password"?"text":"password";$("toggleKey").textContent=$("apiKey").type==="password"?"Show":"Hide"};
 $("saveKey").onclick=()=>{const v=$("apiKey").value.trim();if(!v)return status("Paste an API key first.","error");key=v;localStorage.setItem("omni_gemini_api_key",key);$("settings").classList.remove("show");status("API key saved in this browser.","ok")};
 $("clearKey").onclick=()=>{key="";localStorage.removeItem("omni_gemini_api_key");$("apiKey").value="";status("API key removed from this browser.","ok")};
