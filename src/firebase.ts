@@ -1,11 +1,17 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
+
+// Public Firebase Web App configuration for OMNI-Flash-1.2.
+// These values identify the client app; never put service-account credentials here.
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID
+  apiKey: "AIzaSyChwC5omwP_j5yiHQtc1L6ige1mYeopxcE",
+  authDomain: "omni-1-2-6502c.firebaseapp.com",
+  projectId: "omni-1-2-6502c",
+  storageBucket: "omni-1-2-6502c.firebasestorage.app",
+  messagingSenderId: "755850415858",
+  appId: "1:755850415858:web:86402d5f82932599a2ca6b"
 };
-export const firebaseConfigured = Boolean(config.apiKey && config.authDomain && config.projectId && config.appId);
-export const auth = firebaseConfigured ? getAuth(initializeApp(config)) : null;
+
+export const firebaseConfigured = true;
+export const firebaseApp = initializeApp(config);
+export const auth = getAuth(firebaseApp);
