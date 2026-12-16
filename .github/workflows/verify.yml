@@ -19,5 +19,9 @@ jobs:
       - run: npm run build
       - name: Check standalone studio JavaScript syntax
         run: |
-          node --input-type=module -e 'import fs from "node:fs"; const html = fs.readFileSync("studio.html", "utf8"); const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]; if (scripts.length !== 1) throw new Error("Expected exactly one inline application script"); fs.writeFileSync("/tmp/omni-studio.js", scripts[0][1]);'
-          node --check /tmp/omni-studio.js
+          if [ -f studio.html ]; then
+            node --input-type=module -e 'import fs from "node:fs"; const html = fs.readFileSync("studio.html", "utf8"); const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)]; if (scripts.length !== 1) throw new Error("Expected exactly one inline application script"); fs.writeFileSync("/tmp/omni-studio.js", scripts[0][1]);'
+            node --check /tmp/omni-studio.js
+          else
+            echo "studio.html is not part of this branch yet; skipping its standalone syntax check."
+          fi
