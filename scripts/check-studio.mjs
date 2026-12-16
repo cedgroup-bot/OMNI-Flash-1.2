@@ -14,15 +14,15 @@ function validateHtml(html, label) {
   assert(html.includes("<title>Gemini Omni 1.2 Flash"), label + ": Studio title missing");
   assert(html.includes("gemini-omni-1.2-flash"), label + ": model identifier missing");
   assert(html.includes("/v1beta/interactions"), label + ": Interactions API endpoint missing");
-  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert(scripts.length === 1, label + ": expected exactly one inline application script");
   new Script(scripts[0][1], { filename: label + "/studio-inline.js" });
-  const ids = new Set([...html.matchAll(/\\bid=["']([^"']+)["']/g)].map((match) => match[1]));
-  const selectors = [...scripts[0][1].matchAll(/\\$\\(["']([^"']+)["']\\)/g)].map((match) => match[1]);
+  const ids = new Set([...html.matchAll(/\bid=["']([^"']+)["']/g)].map((match) => match[1]));
+  const selectors = [...scripts[0][1].matchAll(/\$\(["']([^"']+)["']\)/g)].map((match) => match[1]);
   const missing = [...new Set(selectors)].filter((id) => !ids.has(id));
   assert(missing.length === 0, label + ": missing DOM IDs: " + missing.join(", "));
   assert(html.includes("x-goog-api-key"), label + ": API key header handling missing");
-  assert(!/generativelanguage\\.googleapis\\.com[^"' ]*\\?key=/i.test(html), label + ": API key must not be placed in URL");
+  assert(!/generativelanguage\.googleapis\.com[^"' ]*\?key=/i.test(html), label + ": API key must not be placed in URL");
   return { ids: ids.size, selectors: new Set(selectors).size };
 }
 
