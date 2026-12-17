@@ -165,6 +165,8 @@ def get_owned_job(job_id: str, owner_id: str) -> sqlite3.Row:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize()
+    # Do not report ready until model weights are loaded and CUDA initialization succeeds.
+    load_pipeline()
     _stop.clear()
     thread = threading.Thread(target=worker_loop, name="omni-video-worker", daemon=True)
     thread.start()
