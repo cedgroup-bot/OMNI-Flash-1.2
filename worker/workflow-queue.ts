@@ -224,11 +224,14 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
     return;
    }
    const responseBody = await response.json() as {metadata?:unknown;output?:unknown};
-   const nodeOutput = node.type === "media.inspect" ? responseBody.metadata : responseBody.output;
-   if (!nodeOutput || typeof nodeOutput !== "object") {
+   const rawNodeOutput = node.type === "media.inspect" ? responseBody.metadata : responseBody.output;
+   if (!rawNodeOutput || typeof rawNodeOutput !== "object") {
     await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "OMNI Media service returned invalid metadata for node " + node.id + ".", false);
     return;
    }
+   const nodeOutput = node.type === "media.assemble"
+    ? {...rawNodeOutput as Record<string,unknown>, media_output_id:(rawNodeOutput as {id?:unknown}).id}
+    : rawNodeOutput;
    outputs[node.id] = nodeOutput;
    await env.DB.prepare(`INSERT INTO workflow_node_runs(id,execution_id,node_id,status,input_json,output_json)
     VALUES(?,?,?,'succeeded',?,?) ON CONFLICT(execution_id,node_id) DO UPDATE SET
