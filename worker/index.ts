@@ -74,7 +74,7 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
  if(!base||!serviceToken)return json({error:"OMNI Video is not connected to its private GPU service yet.",code:"VIDEO_NOT_CONFIGURED"},503);
  if(!base.startsWith("https://"))return json({error:"OMNI_VIDEO_URL must be an HTTPS private tunnel URL."},503);
  const create=new URL(request.url).pathname==="/api/videos";
- let ownerId:string,accessToken:string|undefined,target:string,method=request.method,body:string|undefined;
+ let ownerId:string,accessToken:string|undefined,target:string,method=request.method,body:string|undefined,idempotencyKey:string|undefined;
  if(create){
   const raw=await request.text();
   if(raw.length>8192)return json({error:"Video request is too large."},413);
@@ -85,6 +85,8 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
   const ip=request.headers.get("CF-Connecting-IP")||"unknown";
   const allowance=await env.AI_RATE_LIMITER.limit({key:"video-ip:"+ip});
   if(!allowance.success)return json({error:"Video generation limit reached for this network. Try again later."},429);
+  idempotencyKey=request.headers.get("Idempotency-Key")||undefined;
+  if(idempotencyKey&&(!/^[A-Za-z0-9:_-]{1,128}$/.test(idempotencyKey)))return json({error:"Invalid Idempotency-Key."},400);
   const existingCapability=request.headers.get("X-OMNI-Video-Token")||"";
   if(/^[a-f0-9]{64}$/.test(existingCapability)){
    accessToken=existingCapability;
@@ -107,7 +109,7 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
  try{
   const upstream=await fetch(target,{
    method,
-   headers:{"Authorization":"Bearer "+serviceToken,"X-OMNI-User-ID":ownerId,...(body?{"Content-Type":"application/json"}:{})},
+   headers:{"Authorization":"Bearer "+serviceToken,"X-OMNI-User-ID":ownerId,...(body?{"Content-Type":"application/json"}:{}),...(idempotencyKey?{"Idempotency-Key":idempotencyKey}:{})},
    ...(body?{body}:{})
   });
   if(!upstream.ok){
