@@ -170,7 +170,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
  }
 
  if (node.type === "media.inspect" || node.type === "media.assemble") {
-  const mediaBase = env.OMNI_VIDEO_URL?.replace(/\\/+$/, "");
+  const mediaBase = env.OMNI_VIDEO_URL?.replace(/\/+$/, "");
   if (!mediaBase || !env.OMNI_VIDEO_TOKEN || !mediaBase.startsWith("https://")) {
    await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Private OMNI Media service is not configured.", false);
    return;
