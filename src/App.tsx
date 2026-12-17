@@ -41,6 +41,8 @@ export default function App() {
   const [sceneScript,setSceneScript]=useState<SceneScript|null>(()=>{try{return JSON.parse(localStorage.getItem("omni-scene-script-v1")||"null") as SceneScript|null;}catch{return null;}});
   const [sceneScriptBusy,setSceneScriptBusy]=useState(false);
   const [sceneJobs,setSceneJobs]=useState<VideoJob[]>(()=>{try{return JSON.parse(localStorage.getItem("omni-scene-jobs-v1")||"[]") as VideoJob[];}catch{return [];}});
+  const [sceneBatchId,setSceneBatchId]=useState(()=>localStorage.getItem("omni-scene-batch-v1")||"");
+  const [sceneAccessToken,setSceneAccessToken]=useState(()=>localStorage.getItem("omni-media-capability-v1")||"");
   const [sceneBusy,setSceneBusy]=useState(false);
   const [mediaBusy,setMediaBusy]=useState(false);
   const [mediaError,setMediaError]=useState("");
@@ -49,6 +51,8 @@ export default function App() {
 
   useEffect(()=>{if(videoJob)localStorage.setItem("omni-video-job-v1",JSON.stringify(videoJob));else localStorage.removeItem("omni-video-job-v1");},[videoJob]);
   useEffect(()=>{localStorage.setItem("omni-scene-jobs-v1",JSON.stringify(sceneJobs));},[sceneJobs]);
+  useEffect(()=>{if(sceneBatchId)localStorage.setItem("omni-scene-batch-v1",sceneBatchId);else localStorage.removeItem("omni-scene-batch-v1");},[sceneBatchId]);
+  useEffect(()=>{if(sceneAccessToken)localStorage.setItem("omni-media-capability-v1",sceneAccessToken);else localStorage.removeItem("omni-media-capability-v1");},[sceneAccessToken]);
   useEffect(()=>{if(sceneScript)localStorage.setItem("omni-scene-script-v1",JSON.stringify(sceneScript));else localStorage.removeItem("omni-scene-script-v1");},[sceneScript]);
   useEffect(()=>{if(audioAssetId)localStorage.setItem("omni-audio-asset-v1",audioAssetId);else localStorage.removeItem("omni-audio-asset-v1");},[audioAssetId]);
   useEffect(()=>{if(finalMedia)localStorage.setItem("omni-final-media-v1",JSON.stringify(finalMedia));else localStorage.removeItem("omni-final-media-v1");},[finalMedia]);
@@ -117,18 +121,21 @@ export default function App() {
       raw=raw.trim();
       const parsed=JSON.parse(raw) as SceneScript;
       if(!Array.isArray(parsed.scenes)||parsed.scenes.length<1||parsed.scenes.length>4||parsed.scenes.some(scene=>typeof scene.visual_prompt!=="string"||scene.visual_prompt.trim().length<8||scene.visual_prompt.length>1200))throw new Error("The AI script must contain 1–4 valid scene prompts.");
-      setSceneScript(parsed);setSceneJobs([]);setAudioAssetId("");setFinalMedia(null);
+      setSceneScript(parsed);setSceneJobs([]);setSceneBatchId(crypto.randomUUID());setSceneAccessToken("");setAudioAssetId("");setFinalMedia(null);
     }catch(error){setMediaError(error instanceof Error?error.message:"Could not create the AI scene script.");}
     finally{setSceneScriptBusy(false);}
   }
   async function generateSceneJobs(){
     if(!sceneScript||sceneBusy)return;
     setSceneBusy(true);setMediaError("");setFinalMedia(null);
-    let capability=sceneJobs[0]?.access_token||videoJob?.access_token||"";
+    let capability=sceneAccessToken||sceneJobs[0]?.access_token||videoJob?.access_token||Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+    setSceneAccessToken(capability);
+    const batchId=sceneBatchId||crypto.randomUUID();
+    setSceneBatchId(batchId);
     try{
-      for(const scene of sceneScript.scenes){
-        const headers:Record<string,string>={"Content-Type":"application/json"};
-        if(capability)headers["X-OMNI-Video-Token"]=capability;
+      for(let index=sceneJobs.length;index<sceneScript.scenes.length;index++){
+        const scene=sceneScript.scenes[index];
+        const headers:Record<string,string>={"Content-Type":"application/json","X-OMNI-Video-Token":capability,"Idempotency-Key":"omni-studio:"+batchId+":"+index};
         const response=await fetch("/api/videos",{method:"POST",headers,body:JSON.stringify({prompt:scene.visual_prompt})});
         const data=await response.json();if(!response.ok)throw new Error(data.error||"A scene could not be queued.");
         capability=data.access_token||capability;
@@ -141,7 +148,7 @@ export default function App() {
   }
   async function uploadNarration(file?:File){
     if(!file)return;
-    const capability=sceneJobs[0]?.access_token||videoJob?.access_token;
+    const capability=sceneAccessToken||sceneJobs[0]?.access_token||videoJob?.access_token;
     if(!capability){setMediaError("Generate at least one scene first to create your private media workspace.");return;}
     setMediaBusy(true);setMediaError("");
     try{
@@ -152,7 +159,7 @@ export default function App() {
     finally{setMediaBusy(false);}
   }
   async function assembleFinalMedia(){
-    const capability=sceneJobs[0]?.access_token;
+    const capability=sceneAccessToken||sceneJobs[0]?.access_token;
     if(!capability||!sceneJobs.length||sceneJobs.some(job=>job.status!=="succeeded"))return;
     setMediaBusy(true);setMediaError("");
     try{
@@ -168,7 +175,7 @@ export default function App() {
     finally{setMediaBusy(false);}
   }
   async function downloadFinalMedia(){
-    const capability=sceneJobs[0]?.access_token;
+    const capability=sceneAccessToken||sceneJobs[0]?.access_token;
     if(!finalMedia||!capability)return;
     setMediaBusy(true);setMediaError("");
     try{
@@ -245,7 +252,7 @@ export default function App() {
           <div className="panel-heading"><div><span className="eyebrow">OMNI MEDIA ENGINE</span><h3>Prompt → Script → Scenes → Final MP4</h3></div><span className="video-model-tag">FFMPEG + FFPROBE</span></div>
           <p className="muted-note">Use the prompt above to create a structured scene plan with OMNI Core, generate each scene on the private Wan GPU engine, then assemble and validate one MP4.</p>
           <div className="media-actions"><button className="button-primary" type="button" onClick={createSceneScript} disabled={sceneScriptBusy||videoPrompt.trim().length<8}>{sceneScriptBusy?"Writing script...":"Generate AI scene script"}</button></div>
-          {sceneScript&&<div className="media-script"><b>{sceneScript.title||"AI scene plan"}</b><ol>{sceneScript.scenes.map((scene,index)=><li key={index}><span>Scene {index+1}</span><p>{scene.visual_prompt}</p></li>)}</ol><button className="button-primary" type="button" onClick={generateSceneJobs} disabled={sceneBusy||!sceneScript.scenes.length||sceneJobs.length>0}>{sceneBusy?"Queueing scenes...":sceneJobs.length?"Scenes already queued":"Generate all scenes"}</button></div>}
+          {sceneScript&&<div className="media-script"><b>{sceneScript.title||"AI scene plan"}</b><ol>{sceneScript.scenes.map((scene,index)=><li key={index}><span>Scene {index+1}</span><p>{scene.visual_prompt}</p></li>)}</ol><button className="button-primary" type="button" onClick={generateSceneJobs} disabled={sceneBusy||!sceneScript.scenes.length||sceneJobs.length>=sceneScript.scenes.length}>{sceneBusy?"Queueing scenes...":sceneJobs.length>=sceneScript.scenes.length?"All scenes queued":sceneJobs.length?"Continue scene generation":"Generate all scenes"}</button></div>}
           {sceneJobs.length>0&&<div className="media-scene-jobs"><b>Scene rendering</b>{sceneJobs.map((job,index)=><div className="media-scene-row" key={job.id}><span>Scene {index+1}</span><b>{job.status}</b><span>{job.progress||0}%</span></div>)}</div>}
           <div className="media-audio-row"><label>Optional narration / music<input type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/ogg,audio/flac" onChange={event=>void uploadNarration(event.target.files?.[0])} disabled={mediaBusy}/></label>{audioAssetId&&<span className="media-audio-ready">Audio asset ready</span>}</div>
           <div className="media-actions"><button className="button-primary" type="button" onClick={assembleFinalMedia} disabled={mediaBusy||!sceneJobs.length||sceneJobs.some(job=>job.status!=="succeeded")}>{mediaBusy?"Processing...":"Assemble final MP4"}</button>{finalMedia&&<button className="button-ghost" type="button" onClick={downloadFinalMedia} disabled={mediaBusy}>Download final MP4</button>}</div>
