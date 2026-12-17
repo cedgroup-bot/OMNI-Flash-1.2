@@ -9,6 +9,8 @@ const compose = read("../ai-server/docker-compose.yml");
 const home = read("../index.html");
 const wrangler = read("../wrangler.jsonc");
 const queue = read("../worker/workflow-queue.ts");
+const archive = read("../worker/media-archive.ts");
+const archiveMigration = read("../migrations/0002_media_archive.sql");
 const queueMigration = read("../migrations/0003_workflow_queue.sql");
 
 function assert(condition, message) {
@@ -60,3 +62,12 @@ assert(queue.includes("cancel_requested"), "Queue worker must observe cancellati
 assert(queue.includes("next_attempt_at") && queue.includes("max_attempts"), "Queue retry scheduling and attempt bounds missing.");
 assert(queue.includes("attempt_count < job.max_attempts"), "Transient retry limit missing.");
 assert(queueMigration.includes("claimed_at") && queueMigration.includes("next_attempt_at") && queueMigration.includes("node_index"), "Queue persistence migration missing lease, retry, and progress state.");
+
+assert(worker.includes("archiveMediaOutput") && worker.includes("getArchivedMediaResponse"), "Worker must archive and serve completed media through R2.");
+assert(queue.includes("archiveMediaOutput"), "Workflow assembly nodes must archive completed MP4s.");
+assert(archive.includes("MEDIA_ARCHIVE.put") && archive.includes("MEDIA_ARCHIVE.get"), "R2 archive adapter must write and read media objects.");
+assert(archive.includes("owner_uid") && archive.includes("output_id"), "R2 archive metadata must bind each object to its owner and output.");
+assert(archive.includes("stored.size !== sizeBytes"), "R2 archive must verify stored size against the validated MP4.");
+assert(archive.includes("object.customMetadata?.owner_uid !== ownerUid"), "R2 downloads must verify object ownership metadata.");
+assert(archiveMigration.includes("PRIMARY KEY(owner_uid, output_id)") && archiveMigration.includes("object_key TEXT NOT NULL UNIQUE"), "D1 archive index must enforce owner-scoped unique media records.");
+console.log("OMNI durable media archive checks passed.");
