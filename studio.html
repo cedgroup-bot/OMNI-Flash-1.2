@@ -94,9 +94,25 @@ generateBtn.addEventListener("click",async()=>{
   setStatus("Real generation failed: "+message,"error");
  }finally{generateBtn.disabled=false}
 });
-downloadBtn.addEventListener("click",()=>{
+downloadBtn.addEventListener("click",async()=>{
  if(!currentVideoSrc){setStatus("No downloadable video URL is available.","error");return}
- const link=document.createElement("a");link.href=currentVideoSrc;link.download="omni-ai-video-"+Date.now()+".mp4";link.rel="noopener";document.body.append(link);link.click();link.remove();
+ const filename="omni-ai-video-"+Date.now()+".mp4";
+ if(window.puter?.ui?.showSaveFilePicker){
+  downloadBtn.disabled=true;
+  try{
+   const picker=puter.ui.showSaveFilePicker(currentVideoSrc,filename,"url");
+   const saved=await picker.undefinedOnCancel;
+   if(saved){
+    setStatus("Video saved to your Puter files: "+(saved.path||saved.name||filename),"ok");
+    return;
+   }
+   setStatus("Puter save cancelled. Starting browser download…");
+  }catch(error){
+   const message=error instanceof Error?error.message:String(error);
+   setStatus("Puter file save failed: "+message+". Trying browser download…","error");
+  }finally{downloadBtn.disabled=false}
+ }
+ const link=document.createElement("a");link.href=currentVideoSrc;link.download=filename;link.rel="noopener";document.body.append(link);link.click();link.remove();
 });
 clearBtn.addEventListener("click",()=>{stopTimer();clearOutput();promptEl.value="";setStatus("Ready. Add a prompt to start a real generation.");});
 window.addEventListener("beforeunload",stopTimer);
