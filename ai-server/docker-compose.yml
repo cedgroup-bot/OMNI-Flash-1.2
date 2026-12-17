@@ -1,0 +1,57 @@
+services:
+  model:
+    image: vllm/vllm-openai:v0.11.2
+    command:
+      - Qwen/Qwen3-4B-Instruct-2507
+      - --served-model-name
+      - omni-core
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --api-key
+      - ${OMNI_MODEL_TOKEN:?Set OMNI_MODEL_TOKEN in ai-server/.env}
+      - --max-model-len
+      - "8192"
+      - --gpu-memory-utilization
+      - "0.90"
+      - --generation-config
+      - vllm
+    environment:
+      HF_HOME: /models
+      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - model-cache:/models
+    ipc: host
+    gpus: all
+    restart: unless-stopped
+    networks: [omni-private]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 10m
+
+  gateway:
+    build:
+      context: ./gateway
+    environment:
+      OMNI_MODEL_TOKEN: ${OMNI_MODEL_TOKEN:?Set OMNI_MODEL_TOKEN in ai-server/.env}
+      MODEL_URL: http://model:8000
+      MODEL_NAME: omni-core
+      MAX_REQUEST_BYTES: "65536"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      model:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [omni-private]
+
+volumes:
+  model-cache:
+
+networks:
+  omni-private:
+    driver: bridge
