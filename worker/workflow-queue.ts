@@ -62,7 +62,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
  const definition = JSON.parse(workflow.definition_json) as {nodes:QueueNode[];edges:QueueEdge[]};
  const ordered = topologicalOrder(definition.nodes, definition.edges);
  if (!ordered || ordered.some(node => !["llm.generate","video.generate","media.inspect","media.assemble"].includes(node.type))) {
-  await env.DB.prepare(`UPDATE workflow_executions SET status='failed',error_code='NODE_SERVICE_UNAVAILABLE',error_message='This queue worker supports llm.generate and video.generate nodes only.',finished_at=${stamp},claimed_at=NULL WHERE id=?`).bind(job.id).run();
+  await env.DB.prepare(`UPDATE workflow_executions SET status='failed',error_code='NODE_SERVICE_UNAVAILABLE',error_message='This queue worker supports LLM, video generation, media inspection, and media assembly nodes.',finished_at=${stamp},claimed_at=NULL WHERE id=?`).bind(job.id).run();
   return;
  }
  if (job.cancel_requested) {
@@ -75,9 +75,25 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   return;
  }
  const node = ordered[job.node_index];
- const prompt = node.config?.prompt;
- if (["llm.generate","video.generate"].includes(node.type) && (typeof prompt !== "string" || !prompt.trim() || prompt.length > 12000)) {
-  await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Node " + node.id + " requires a prompt of 1–12,000 characters.", false);
+ let prompt: unknown = node.config?.prompt;
+ if (node.type === "video.generate" && (typeof prompt !== "string" || !prompt.trim())
+     && typeof node.config?.prompt_from_node === "string"
+     && Number.isInteger(node.config?.scene_index)) {
+  const source = outputs[node.config.prompt_from_node] as {text?:unknown} | undefined;
+  if (typeof source?.text === "string") {
+   try {
+    const raw = source.text.trim().replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
+    const script = JSON.parse(raw) as {scenes?:Array<{visual_prompt?:unknown;prompt?:unknown}>};
+    const scene = script.scenes?.[Number(node.config.scene_index)];
+    prompt = scene?.visual_prompt ?? scene?.prompt;
+   } catch {
+    prompt = null;
+   }
+  }
+ }
+ if (["llm.generate","video.generate"].includes(node.type)
+     && (typeof prompt !== "string" || !prompt.trim() || prompt.length > 12000)) {
+  await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Node " + node.id + " requires a valid prompt or a valid AI-script scene reference.", false);
   return;
  }
 
