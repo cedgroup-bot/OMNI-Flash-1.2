@@ -116,10 +116,15 @@ def initialize() -> None:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS media_outputs (
                 id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, path TEXT NOT NULL,
-                metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL
+                metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+                idempotency_key TEXT
             )
         """)
+        output_columns = {row["name"] for row in conn.execute("PRAGMA table_info(media_outputs)")}
+        if "idempotency_key" not in output_columns:
+            conn.execute("ALTER TABLE media_outputs ADD COLUMN idempotency_key TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_media_outputs_owner ON media_outputs(owner_id, created_at)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_media_outputs_idempotency ON media_outputs(owner_id, idempotency_key) WHERE idempotency_key IS NOT NULL")
 
 
 def cleanup_expired_jobs() -> int:
@@ -587,6 +592,21 @@ async def assemble_media_request(
             "path": _owned_video_path(scene["video_job_id"], owner),
             "duration_seconds": scene.get("duration_seconds"),
         })
+    idempotency_key = payload.get("idempotency_key")
+    if idempotency_key is not None and (
+        not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 128
+        or any(ord(char) < 33 or ord(char) > 126 for char in idempotency_key)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid media idempotency key.")
+    if idempotency_key:
+        with db() as conn:
+            existing = conn.execute(
+                "SELECT metadata_json FROM media_outputs WHERE owner_id=? AND idempotency_key=?",
+                (owner, idempotency_key),
+            ).fetchone()
+        if existing:
+            return JSONResponse({"output": json.loads(existing["metadata_json"])},
+                                status_code=200, headers={"Cache-Control": "no-store"})
     audio_path = None
     audio_asset_id = payload.get("audio_asset_id")
     if audio_asset_id is not None:
@@ -605,14 +625,31 @@ async def assemble_media_request(
     except MediaError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     output_id = metadata["id"]
+    public_metadata = {key: value for key, value in metadata.items() if key != "path"}
+    public_metadata["content_url"] = f"/v1/media/outputs/{output_id}/content"
     now = int(time.time())
-    with db() as conn:
-        conn.execute(
-            "INSERT INTO media_outputs(id,owner_id,path,metadata_json,created_at) VALUES(?,?,?,?,?)",
-            (output_id, owner, str(output_path), json.dumps(metadata), now),
-        )
-    return JSONResponse({"output": {**metadata, "content_url": f"/v1/media/outputs/{output_id}/content"}},
-                        status_code=201, headers={"Cache-Control": "no-store"})
+    try:
+        with db() as conn:
+            conn.execute(
+                "INSERT INTO media_outputs(id,owner_id,path,metadata_json,created_at,idempotency_key) VALUES(?,?,?,?,?,?)",
+                (output_id, owner, str(output_path), json.dumps(public_metadata), now, idempotency_key),
+            )
+    except sqlite3.IntegrityError:
+        # A concurrent retry may have completed the same idempotent render first.
+        output_path.unlink(missing_ok=True)
+        if not idempotency_key:
+            raise
+        with db() as conn:
+            existing = conn.execute(
+                "SELECT metadata_json FROM media_outputs WHERE owner_id=? AND idempotency_key=?",
+                (owner, idempotency_key),
+            ).fetchone()
+        if existing:
+            return JSONResponse({"output": json.loads(existing["metadata_json"])},
+                                status_code=200, headers={"Cache-Control": "no-store"})
+        raise
+    return JSONResponse({"output": public_metadata}, status_code=201,
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/v1/media/outputs/{output_id}")
