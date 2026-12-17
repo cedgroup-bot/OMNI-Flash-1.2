@@ -49,10 +49,10 @@ class VideoApiRegressionTests(unittest.IsolatedAsyncioTestCase):
             "X-OMNI-User-ID": owner,
         }
 
-    async def submit(self, owner="owner-a", prompt="A cinematic ocean at sunrise"):
+    async def submit(self, owner="owner-a", prompt="A cinematic ocean at sunrise", token="video-test-secret"):
         return await self.client.post(
             "/v1/videos",
-            headers=self.headers(owner),
+            headers=self.headers(owner, token),
             json={"prompt": prompt, "seed": 42},
         )
 
