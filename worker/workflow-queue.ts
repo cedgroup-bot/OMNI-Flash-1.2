@@ -1,5 +1,7 @@
+import { archiveMediaOutput, type MediaOutputMetadata } from "./media-archive";
 type QueueEnv = {
  DB: D1Database;
+ MEDIA_ARCHIVE?: R2Bucket;
  OMNI_INFERENCE_URL?: string;
  OMNI_INFERENCE_TOKEN?: string;
  OMNI_VIDEO_URL?: string;
@@ -247,9 +249,13 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
     await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "OMNI Media service returned invalid metadata for node " + node.id + ".", false);
     return;
    }
-   const nodeOutput = node.type === "media.assemble"
-    ? {...rawNodeOutput as Record<string,unknown>, media_output_id:(rawNodeOutput as {id?:unknown}).id, content_url:"/api/flows/"+job.workflow_id+"/executions/"+job.id+"/nodes/"+node.id+"/content"}
-    : rawNodeOutput;
+   let nodeOutput: Record<string,unknown>;
+   if(node.type==="media.assemble"){
+    const archiveStatus=await archiveMediaOutput(env,job.owner_uid,rawNodeOutput as MediaOutputMetadata);
+    nodeOutput={...rawNodeOutput as Record<string,unknown>,media_output_id:(rawNodeOutput as {id?:unknown}).id,content_url:"/api/flows/"+job.workflow_id+"/executions/"+job.id+"/nodes/"+node.id+"/content",archive_status:archiveStatus};
+   }else{
+    nodeOutput=rawNodeOutput as Record<string,unknown>;
+   }
    outputs[node.id] = nodeOutput;
    await env.DB.prepare(`INSERT INTO workflow_node_runs(id,execution_id,node_id,status,input_json,output_json)
     VALUES(?,?,?,'succeeded',?,?) ON CONFLICT(execution_id,node_id) DO UPDATE SET
