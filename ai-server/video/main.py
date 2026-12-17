@@ -261,6 +261,8 @@ async def create_video(
     now = int(time.time())
     seed = payload.seed if payload.seed is not None else secrets.randbelow(2**31)
     with db() as conn:
+        # Serialize capacity checks so concurrent submissions cannot overfill the queue.
+        conn.execute("BEGIN IMMEDIATE")
         queued = conn.execute(
             "SELECT COUNT(*) FROM video_jobs WHERE status='queued'"
         ).fetchone()[0]
