@@ -36,7 +36,7 @@ async function retryOrFail(env: QueueEnv, job: QueueJob, message: string, retrya
  const retry = retryable && job.attempt_count < job.max_attempts;
  if (retry) {
   const delaySeconds = Math.min(60 * 2 ** Math.max(0, job.attempt_count - 1), 900);
-  await env.DB.prepare(`UPDATE workflow_executions SET status='queued',attempt_count=0,claimed_at=NULL,next_attempt_at=datetime('now', '+' || ? || ' seconds'),last_error=?,error_code='TRANSIENT_UPSTREAM_ERROR',error_message=? WHERE id=? AND status='running'`)
+  await env.DB.prepare(`UPDATE workflow_executions SET status='queued',claimed_at=NULL,next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now', '+' || ? || ' seconds'),last_error=?,error_code='TRANSIENT_UPSTREAM_ERROR',error_message=? WHERE id=? AND status='running'`)
    .bind(delaySeconds, message.slice(0, 500), message.slice(0, 500), job.id).run();
   return;
  }
