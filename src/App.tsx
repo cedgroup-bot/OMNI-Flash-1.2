@@ -8,7 +8,7 @@ type Store = { workspaces: Workspace[]; tasks: Task[] };
 type Page = "overview" | "tasks" | "workspaces" | "video";
 type VideoJob = { id:string; status:string; progress:number; access_token:string };
 type SceneScript = { title?:string; scenes:Array<{visual_prompt:string}> };
-type FinalMedia = { id:string; content_url:string; duration_seconds:number; size_bytes:number; scene_count:number };
+type FinalMedia = { id:string; content_url:string; duration_seconds:number; size_bytes:number; scene_count:number; archive_status?:"archived"|"not_configured"|"local_only" };
 const KEY = "omni-flash-local-v1";
 const initial: Store = { workspaces: [{ id: "personal", name: "My workspace", description: "A fresh space for your ideas and priorities.", createdAt: new Date().toISOString() }], tasks: [] };
 const uid = () => crypto.randomUUID();
@@ -259,7 +259,7 @@ export default function App() {
           {sceneJobs.length>0&&<div className="media-scene-jobs"><b>Scene rendering</b>{sceneJobs.map((job,index)=><div className="media-scene-row" key={job.id}><span>Scene {index+1}</span><b>{job.status}</b><span>{job.progress||0}%</span></div>)}</div>}
           <div className="media-audio-row"><label>Optional narration / music<input type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/ogg,audio/flac" onChange={event=>void uploadNarration(event.target.files?.[0])} disabled={mediaBusy}/></label>{audioAssetId&&<span className="media-audio-ready">Audio asset ready</span>}</div>
           <div className="media-actions"><button className="button-primary" type="button" onClick={assembleFinalMedia} disabled={mediaBusy||!sceneJobs.length||sceneJobs.some(job=>job.status!=="succeeded")}>{mediaBusy?"Processing...":"Assemble final MP4"}</button>{finalMedia&&<button className="button-ghost" type="button" onClick={downloadFinalMedia} disabled={mediaBusy}>Download final MP4</button>}</div>
-          {finalMedia&&<div className="media-final-ready"><b>Final MP4 validated</b><span>{finalMedia.duration_seconds.toFixed(1)} seconds · {finalMedia.scene_count} scenes · {(finalMedia.size_bytes/1024/1024).toFixed(1)} MB</span></div>}
+          {finalMedia&&<div className="media-final-ready"><b>Final MP4 validated</b><span>{finalMedia.duration_seconds.toFixed(1)} seconds · {finalMedia.scene_count} scenes · {(finalMedia.size_bytes/1024/1024).toFixed(1)} MB</span><span>{finalMedia.archive_status==="archived"?"Durable R2 archive verified":finalMedia.archive_status==="not_configured"?"Local storage only — enable OMNI R2 archive to keep this output beyond GPU-host retention":"Archive status: not yet verified"}</span></div>}
           {mediaError&&<div className="video-error" role="alert">{mediaError}</div>}
         </section>
       </div>}
