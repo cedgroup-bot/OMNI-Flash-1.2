@@ -179,10 +179,7 @@ async function handleMedia(request:Request,env:Env,ownerId:string):Promise<Respo
    const status=upstream.status===404?404:upstream.status===409?409:upstream.status===413?413:upstream.status===415?415:upstream.status===422?422:upstream.status===503?503:502;
    return json({error:upstream.status===404?"Media asset or output not found.":upstream.status===409?"Media output is not ready.":"OMNI Media service could not complete the request."},status);
   }
-  const outputMatch=path.match(/^\/api\/media\/outputs\/([a-f0-9]{32})(?:\/(content))?$/i);
   if(outputMatch&&outputMatch[2]){
-   const archived=await getArchivedMediaResponse(env,ownerId,outputMatch[1]);
-   if(archived)return archived;
    if(env.MEDIA_ARCHIVE){
     const status=await getMediaArchiveStatus(env,ownerId,outputMatch[1]);
     if(status==="local_only")console.warn("OMNI archive object missing; falling back to local media",outputMatch[1]);
