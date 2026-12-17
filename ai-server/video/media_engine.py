@@ -53,7 +53,7 @@ def inspect_media(path: Path) -> dict[str, Any]:
     fmt = data.get("format")
     if not isinstance(streams, list) or not isinstance(fmt, dict):
         raise MediaError("Media metadata is incomplete.")
-    duration = float(fmt.get("duration") or 0)
+    try:\n        duration = float(fmt.get("duration") or 0)\n    except (TypeError, ValueError) as exc:\n        raise MediaError("Media duration is invalid.") from exc
     if not math.isfinite(duration) or duration <= 0:
         raise MediaError("Media duration is invalid.")
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
