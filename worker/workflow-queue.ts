@@ -117,7 +117,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   await env.DB.prepare(`UPDATE workflow_node_runs SET status='succeeded',output_json=?,finished_at=${stamp} WHERE execution_id=? AND node_id=?`).bind(JSON.stringify(outputs[node.id]),job.id,node.id).run();
   const nextIndex = job.node_index + 1;
   const complete = nextIndex >= ordered.length;
-  await env.DB.prepare(`UPDATE workflow_executions SET status=?,node_index=?,outputs_json=?,output_json=?,attempt_count=0,claimed_at=NULL,next_attempt_at=${stamp},error_code=NULL,error_message=NULL,finished_at=CASE WHEN ? THEN ${stamp} ELSE NULL END WHERE id=? AND status='running'`)
+  await env.DB.prepare(`UPDATE workflow_executions SET status=?,node_index=?,outputs_json=?,output_json=?,attempt_count=0,claimed_at=NULL,next_attempt_at=${stamp},error_code=NULL,error_message=NULL,last_error=NULL,finished_at=CASE WHEN ? THEN ${stamp} ELSE NULL END WHERE id=? AND status='running'`)
    .bind(complete ? "succeeded" : "queued",nextIndex,JSON.stringify(outputs),complete ? JSON.stringify(outputs) : null,complete ? 1 : 0,job.id).run();
  } catch (error) {
   const message = error instanceof Error ? error.message : "Inference request failed.";
