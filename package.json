@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test:ai": "node scripts/check-ai.mjs"
   },
   "dependencies": {
     "jose": "^6.1.0",

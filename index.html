@@ -6,9 +6,15 @@
     <meta name="theme-color" content="#0c1119" />
     <meta name="description" content="OMNI Flash is a simple, private workspace for organizing projects and tasks. No account required." />
     <title>OMNI Flash 1.2 — Your workspace, without the friction</title>
+    <style>
+      .omni-ai-launch{position:fixed;right:22px;bottom:20px;z-index:1000;display:flex;align-items:center;gap:9px;padding:12px 16px;border:1px solid #6f91d8;border-radius:13px;background:#172b4b;color:#eef4ff;text-decoration:none;font:600 13px system-ui,sans-serif;box-shadow:0 10px 30px #0005}
+      .omni-ai-launch:hover{background:#213d68}
+      @media(max-width:600px){.omni-ai-launch{right:12px;bottom:12px;padding:11px 13px}}
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <a class="omni-ai-launch" href="/ai.html" aria-label="Open OMNI Core AI">✦ OMNI AI</a>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

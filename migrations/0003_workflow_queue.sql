@@ -1,0 +1,10 @@
+ALTER TABLE workflow_executions ADD COLUMN node_index INTEGER NOT NULL DEFAULT 0 CHECK(node_index >= 0);
+ALTER TABLE workflow_executions ADD COLUMN outputs_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE workflow_executions ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0);
+ALTER TABLE workflow_executions ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3 CHECK(max_attempts BETWEEN 1 AND 5);
+ALTER TABLE workflow_executions ADD COLUMN next_attempt_at TEXT;
+ALTER TABLE workflow_executions ADD COLUMN claimed_at TEXT;
+ALTER TABLE workflow_executions ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK(cancel_requested IN (0,1));
+ALTER TABLE workflow_executions ADD COLUMN last_error TEXT;
+CREATE INDEX IF NOT EXISTS idx_workflow_queue_ready ON workflow_executions(status,next_attempt_at,created_at);
+CREATE INDEX IF NOT EXISTS idx_workflow_queue_lease ON workflow_executions(status,claimed_at);
