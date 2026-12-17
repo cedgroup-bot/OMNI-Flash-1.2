@@ -130,7 +130,7 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
 }
 
 async function handleMedia(request:Request,env:Env,user:Auth):Promise<Response>{
- const base=env.OMNI_VIDEO_URL?.replace(/\\/+$/,"");
+ const base=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
  const token=env.OMNI_VIDEO_TOKEN;
  if(!base||!token||!base.startsWith("https://"))return json({error:"Private OMNI Media service is not configured."},503);
  const path=new URL(request.url).pathname;
@@ -155,7 +155,7 @@ async function handleMedia(request:Request,env:Env,user:Auth):Promise<Response>{
   body=raw;
   target=base+(path==="/api/media/inspect"?"/v1/media/inspect":"/v1/media/assemble");
  }else{
-  const match=path.match(/^\\/api\\/media\\/outputs\\/([a-f0-9]{32})(?:\\/(content))?$/i);
+  const match=path.match(/^\/api\/media\/outputs\/([a-f0-9]{32})(?:\/(content))?$/i);
   if(!match||method!=="GET")return json({error:"Not found"},404);
   target=base+"/v1/media/outputs/"+encodeURIComponent(match[1])+(match[2]?"/content":"");
  }
