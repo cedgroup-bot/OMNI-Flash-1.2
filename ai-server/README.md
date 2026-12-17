@@ -19,29 +19,43 @@ Qwen3-4B-Instruct-2507 is a 4-billion-parameter instruction model. The initial d
 - A public HTTPS hostname proxied through Cloudflare for the gateway.
 - A long random shared secret. Do not commit it.
 
-## Start the model
+## Start the model and video engine
 
-From this directory:
+On the NVIDIA GPU host, copy the environment template and generate two different secrets:
 
 ```sh
 cp .env.example .env
-# Edit .env and set OMNI_MODEL_TOKEN to a long random secret.
-docker compose up -d --build
-docker compose logs -f model
+openssl rand -hex 32
+openssl rand -hex 32
 ```
 
-The first start downloads model weights and can take time. The vLLM model port is private to the Docker network. The gateway binds only to 127.0.0.1:8080 on the host; do not expose port 8000 publicly.
+Put the first random value in `OMNI_MODEL_TOKEN` and the second in `OMNI_VIDEO_TOKEN` inside `.env`. Do not reuse the same value. Keep `.env` private and never commit it.
 
-Put a Cloudflare Tunnel or an HTTPS reverse proxy in front of host port 8080. Point a hostname such as `ai-origin.example.com` to that private gateway. Keep the gateway token check enabled. Do not publish the model container port.
+Start both self-hosted services:
+
+```sh
+docker compose --profile video up -d --build
+docker compose logs -f model video
+```
+
+The first startup downloads Qwen and Wan model weights and can take a long time. The model gateway binds only to `127.0.0.1:8080`; the video API binds only to `127.0.0.1:8090`. Do not expose either port directly to the public internet. The video container uses CPU offload to reduce its GPU memory requirement, but simultaneous Qwen and Wan inference still requires adequate GPU memory. For reliable concurrent workloads, use separate GPUs or separate GPU hosts; do not assume a single small GPU can run both models without memory pressure.
+
+Use Cloudflare Tunnel (or another authenticated HTTPS reverse proxy) with two private origin routes:
+- `ai-origin.example.com` → `http://localhost:8080`
+- `video-origin.example.com` → `http://localhost:8090`
+
+Do not publish the vLLM port `8000` or make the video service public without the Worker authentication layer.
 
 ## Connect the Cloudflare Worker
 
-Set these Worker secrets (never put them in frontend code or Git):
+Set these Worker settings (never put secrets in frontend code or Git):
 
 - `OMNI_INFERENCE_URL`: the HTTPS gateway origin, e.g. `https://ai-origin.example.com`
 - `OMNI_INFERENCE_TOKEN`: the exact same random value as `OMNI_MODEL_TOKEN`
+- `OMNI_VIDEO_URL`: the HTTPS video origin, e.g. `https://video-origin.example.com`
+- `OMNI_VIDEO_TOKEN`: the exact same random value as `OMNI_VIDEO_TOKEN` in the GPU host's `.env`
 
-Then deploy the Worker. The browser calls only the same-origin `/api/ai/chat` route; the Worker authenticates to this self-hosted gateway. No user needs a Puter login or a third-party AI account.
+Use Worker secrets for both tokens (for example, `npx wrangler secret put OMNI_INFERENCE_TOKEN` and `npx wrangler secret put OMNI_VIDEO_TOKEN`). Set the two HTTPS origin URLs as Worker variables. Then deploy the Worker. The browser calls only same-origin OMNI routes; the Worker authenticates to both private GPU services. No user needs a Puter login or a third-party AI account.
 
 ## Verify
 
@@ -50,6 +64,20 @@ curl -fsS https://ai-origin.example.com/health
 ```
 
 Then open `https://YOUR-OMNI-WEBSITE/ai.html` and send a prompt. The AI status indicator changes to “Model configured” when the Worker has its two server-side settings. A real reply confirms the full inference path.
+
+## Verify real GPU video generation
+
+After the video service reports ready, run the real generation test from the GPU host. It submits an authenticated Wan job, polls until completion, downloads the MP4, validates the video stream and duration with FFprobe, and prints the SHA-256 digest. The token is never printed.
+
+```sh
+export OMNI_VIDEO_URL="http://127.0.0.1:8090"
+read -rsp "Video token: " OMNI_VIDEO_TOKEN; echo
+export OMNI_VIDEO_TOKEN
+python3 smoke_test_video.py
+unset OMNI_VIDEO_TOKEN
+```
+
+The test creates an `omni-gpu-smoke-*.mp4` file in the current directory. A passing CI test cannot replace this real GPU-host test; it must be run on the actual NVIDIA deployment.
 
 ## Security and operating notes
 
