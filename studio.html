@@ -75,7 +75,7 @@ generateBtn.addEventListener("click",async()=>{
  if(!window.puter?.ai?.txt2vid){setStatus("Puter.js did not load. Check your connection and refresh the page.","error");return}
  const model=modelEl.value,ratio=ratioEl.value;
  const seconds=durationEl.disabled?undefined:Number(durationEl.value);
- const options=generationOptions(model,seconds,ratio);
+ const options=generationOptions(model,seconds,ratio);\n  const outputPath="videos/omni-"+Date.now()+".mp4";\n  options.puter_output_path=outputPath;
  const fullPrompt=(ratio+" aspect ratio. "+rawPrompt).trim();
  generateBtn.disabled=true;downloadBtn.disabled=true;clearOutput();startTimer();setStatus("Submitting a real "+model+" generation request…");
  try{
