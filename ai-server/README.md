@@ -16,7 +16,8 @@ Qwen3-4B-Instruct-2507 is a 4-billion-parameter instruction model. The initial d
 
 - Linux x86-64 host with NVIDIA GPU and a compatible NVIDIA driver / NVIDIA Container Toolkit.
 - Docker Engine and Docker Compose plugin.
-- A public HTTPS hostname proxied through Cloudflare for the gateway.
+- `ffmpeg` / `ffprobe` on the host for the downloadable MP4 smoke-test validation (for Ubuntu: `sudo apt-get install -y ffmpeg`).
+- A public HTTPS hostname proxied through Cloudflare for the gateway and video origin routes.
 - A long random shared secret. Do not commit it.
 
 ## Start the model and video engine
