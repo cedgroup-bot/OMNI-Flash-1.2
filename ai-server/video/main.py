@@ -18,6 +18,9 @@ from pydantic import BaseModel, Field, field_validator
 
 TOKEN = os.environ.get("OMNI_VIDEO_TOKEN", "")
 MODEL_ID = os.environ.get("OMNI_VIDEO_MODEL", "Wan-AI/Wan2.1-T2V-1.3B-Diffusers")
+VIDEO_DTYPE = os.environ.get("OMNI_VIDEO_DTYPE", "auto").lower()
+if VIDEO_DTYPE not in {"auto", "bf16", "fp16"}:
+    raise ValueError("OMNI_VIDEO_DTYPE must be auto, bf16, or fp16.")
 DB_PATH = Path(os.environ.get("OMNI_VIDEO_DB", "/data/jobs.sqlite"))
 OUTPUT_DIR = Path(os.environ.get("OMNI_VIDEO_OUTPUT", "/data/videos"))
 MAX_PROMPT_CHARS = 4000
@@ -28,6 +31,9 @@ WIDTH, HEIGHT, FRAMES, FPS = 832, 480, 81, 16
 
 _pipeline: WanPipeline | None = None
 _pipeline_lock = threading.Lock()
+_active_dtype: str | None = None
+_gpu_name: str | None = None
+_gpu_memory_bytes: int | None = None
 _stop = threading.Event()
 logger = logging.getLogger("omni.video")
 
@@ -117,18 +123,42 @@ def cleanup_expired_jobs() -> int:
     return len(rows)
 
 
+def select_video_dtype() -> tuple[Any, str]:
+    """Choose a CUDA-supported inference dtype, with an explicit override."""
+    supports_bf16 = bool(getattr(torch.cuda, "is_bf16_supported", lambda: False)())
+    if VIDEO_DTYPE == "bf16":
+        if not supports_bf16:
+            raise RuntimeError("OMNI_VIDEO_DTYPE=bf16, but this GPU does not support bfloat16.")
+        return torch.bfloat16, "bf16"
+    if VIDEO_DTYPE == "fp16":
+        return torch.float16, "fp16"
+    if supports_bf16:
+        return torch.bfloat16, "bf16"
+    return torch.float16, "fp16"
+
+
 def load_pipeline() -> WanPipeline:
-    global _pipeline
+    global _pipeline, _active_dtype, _gpu_name, _gpu_memory_bytes
     with _pipeline_lock:
         if _pipeline is None:
             if not torch.cuda.is_available():
                 raise RuntimeError("CUDA GPU is required for video generation.")
+            dtype, dtype_name = select_video_dtype()
+            properties = torch.cuda.get_device_properties(0)
+            _gpu_name = torch.cuda.get_device_name(0)
+            _gpu_memory_bytes = int(properties.total_memory)
+            logger.info(
+                "Loading video model=%s gpu=%s vram_bytes=%s dtype=%s",
+                MODEL_ID, _gpu_name, _gpu_memory_bytes, dtype_name,
+            )
             _pipeline = WanPipeline.from_pretrained(
                 MODEL_ID,
-                torch_dtype=torch.bfloat16,
+                torch_dtype=dtype,
                 cache_dir="/models",
             )
             _pipeline.enable_model_cpu_offload()
+            _active_dtype = dtype_name
+            logger.info("Video model loaded and CPU offload enabled.")
         return _pipeline
 
 
@@ -276,12 +306,19 @@ app = FastAPI(title="OMNI Video Engine", docs_url=None, redoc_url=None, openapi_
 
 @app.get("/health")
 async def health() -> JSONResponse:
-    ready = bool(TOKEN and torch.cuda.is_available())
+    ready = bool(TOKEN and torch.cuda.is_available() and _pipeline is not None)
     if not ready:
-        return JSONResponse({"status": "not_ready", "service": "omni-video", "reason": "GPU_OR_TOKEN_UNAVAILABLE"},
-                            status_code=503)
-    return JSONResponse({"status": "ready", "service": "omni-video", "model": MODEL_ID,
-                         "device": "cuda", "resolution": "832x480", "duration_seconds": 5})
+        return JSONResponse(
+            {"status": "not_ready", "service": "omni-video",
+             "reason": "MODEL_GPU_OR_TOKEN_UNAVAILABLE"},
+            status_code=503,
+        )
+    return JSONResponse(
+        {"status": "ready", "service": "omni-video", "model": MODEL_ID,
+         "device": "cuda", "gpu": _gpu_name, "gpu_memory_bytes": _gpu_memory_bytes,
+         "dtype": _active_dtype, "resolution": "832x480", "duration_seconds": 5},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/v1/videos", status_code=202)
