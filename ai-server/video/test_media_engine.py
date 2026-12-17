@@ -34,7 +34,7 @@ class MediaEngineTests(unittest.TestCase):
 
     def test_rejects_unsupported_transition(self):
         with self.assertRaises(media_engine.MediaError):
-            media_engine.assemble_mp4([], Path("/tmp/never-created.mp4"), transition="unknown")
+            media_engine.assemble_mp4([{"path":"/tmp/never-created.mp4"}], Path("/tmp/never-created-output.mp4"), transition="unknown")
 
     def test_rejects_scene_count_outside_limit(self):
         with self.assertRaises(media_engine.MediaError):
