@@ -18,31 +18,57 @@ References:
 
 ## Run on a GPU host
 
-1. Install Docker Compose and the NVIDIA Container Toolkit.
-2. Add a long random `OMNI_VIDEO_TOKEN` to `ai-server/.env` (alongside the existing model token).
-3. From `ai-server/`, start the optional video service with `docker compose --profile video up --build video`.
-4. The service listens on port 8090 inside the private `omni-private` Docker network. It has no public port mapping.
-5. Persist both `video-data` and `wan-model-cache`; losing `video-data` loses queued job metadata and generated files.
-6. Route requests through a trusted gateway. The gateway must set `X-OMNI-User-ID` from its verified Firebase identity; never trust a browser-supplied owner ID.
+1. Install Docker Compose, the NVIDIA driver, and NVIDIA Container Toolkit.
+2. Create `ai-server/.env` with a long random `OMNI_VIDEO_TOKEN`. Keep it private; do not commit it.
+3. Start the video worker from `ai-server/`:
 
-Example request from a trusted container on the private network:
+   ```sh
+   docker compose --profile video up -d --build video
+   docker compose --profile video logs -f video
+   ```
+
+4. Wait for the container health check to report healthy. The first start downloads model weights and can take a long time.
+5. The API is bound to host loopback only at `127.0.0.1:8090`. It is not directly exposed to the public internet.
+6. Persist both `video-data` and `wan-model-cache`; losing `video-data` loses queued job metadata and generated files.
+
+## Connect a private Cloudflare Tunnel
+
+The Cloudflare Worker requires a stable HTTPS origin for `OMNI_VIDEO_URL`. Route a named Cloudflare Tunnel hostname to the loopback-only service:
+
+- Public hostname: for example `video-origin.example.com`
+- Tunnel service/origin: `http://localhost:8090`
+- Cloudflare Worker secret `OMNI_VIDEO_URL`: `https://video-origin.example.com`
+- Cloudflare Worker secret `OMNI_VIDEO_TOKEN`: the exact same secret as `OMNI_VIDEO_TOKEN` in `ai-server/.env`
+
+Configure the tunnel on the GPU host (or a trusted tunnel connector that can reach the host's loopback port). Do not publish port 8090 on a public interface, do not disable the bearer-token check, and do not place the token in frontend code or Git. The tunnel hostname should be dedicated to this origin and protected by HTTPS.
+
+After setting both Worker secrets, deploy the Worker. The website calls only the same-origin `/api/videos` routes; the Worker forwards authenticated requests to this private video origin.
+
+## Verify the private service before connecting the website
+
+From the GPU host:
 
 ```sh
-curl -X POST http://video:8090/v1/videos \
+curl -fsS http://127.0.0.1:8090/health
+```
+
+The response must report `"status":"ready"`. Then send one real generation request from a trusted machine that can reach the tunnel:
+
+```sh
+curl -X POST https://video-origin.example.com/v1/videos \
   -H "Authorization: Bearer $OMNI_VIDEO_TOKEN" \
-  -H "X-OMNI-User-ID: firebase-uid-from-verified-token" \
+  -H "X-OMNI-User-ID: smoke-test-owner" \
   -H "Content-Type: application/json" \
   -d '{"prompt":"A cinematic aerial view of a tropical island at sunrise, gentle waves and moving clouds","seed":42}'
 ```
 
-Poll the returned status URL using the same two headers. Download from its content URL only after status becomes `succeeded`.
+Poll the returned `status_url` with the same authorization and owner headers. Download the `content_url` only after the job status becomes `succeeded`. Confirm the downloaded file is a playable MP4 before treating generation as operational.
 
 ## Operational constraints
 
 - SQLite provides durable single-host queue metadata, not multi-host scheduling. Run exactly one service replica against this database.
 - A process restart requeues jobs marked running. A job may therefore be regenerated after a crash; exactly-once GPU execution is not guaranteed.
 - Generated MP4 files and model weights are stored on persistent local volumes. This first version does not yet integrate R2/S3 object storage or retention cleanup.
-- The API token is a private service credential. Do not put it in browser code or expose this port publicly.
+- The API token is a private service credential. Never expose the video port publicly or put the token in browser code.
 - The existing Qwen LLM and Wan video model are separate GPU workloads. Do not schedule them concurrently on one GPU unless measured VRAM headroom supports both; a separate GPU host is recommended. The video Compose service is opt-in for this reason.
-- The gateway-to-video proxy and browser workflow integration are not wired yet. The service is not currently reachable from the public website.
-- This source implementation has not yet been run against a provisioned GPU. A successful CI build or unit test does not prove real video generation. Verify on the target GPU before advertising the feature as live.
+- The Worker-to-video proxy and browser workflow integration are present in the feature branch, but the service has not yet been run against a provisioned GPU. A successful CI build or unit test does not prove real video generation. Verify on the target GPU before advertising the feature as live.
