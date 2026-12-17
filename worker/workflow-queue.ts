@@ -75,8 +75,8 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   return;
  }
  const node = ordered[job.node_index];
- let prompt: unknown = node.config?.prompt;
- if (node.type === "video.generate" && (typeof prompt !== "string" || !prompt.trim())
+ let promptText = typeof node.config?.prompt === "string" ? node.config.promptText : "";
+ if (node.type === "video.generate" && !promptText
      && typeof node.config?.prompt_from_node === "string"
      && Number.isInteger(node.config?.scene_index)) {
   const source = outputs[node.config.prompt_from_node] as {text?:unknown} | undefined;
@@ -85,14 +85,15 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
     const raw = source.text.trim().replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
     const script = JSON.parse(raw) as {scenes?:Array<{visual_prompt?:unknown;prompt?:unknown}>};
     const scene = script.scenes?.[Number(node.config.scene_index)];
-    prompt = scene?.visual_prompt ?? scene?.prompt;
+    const resolved = scene?.visual_prompt ?? scene?.prompt;
+    promptText = typeof resolved === "string" ? resolved.trim() : "";
    } catch {
-    prompt = null;
+    promptText = "";
    }
   }
  }
  if (["llm.generate","video.generate"].includes(node.type)
-     && (typeof prompt !== "string" || !prompt.trim() || prompt.length > 12000)) {
+     && (!promptText || promptText.length > 12000)) {
   await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Node " + node.id + " requires a valid prompt or a valid AI-script scene reference.", false);
   return;
  }
@@ -116,7 +117,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
      "Idempotency-Key":job.id + ":" + node.id,
      "Content-Type":"application/json"
     },
-    body:JSON.stringify({prompt:prompt.trim()})
+    body:JSON.stringify({prompt:promptText})
    });
    if (!submitted.ok) {
     await retryOrFail(env, {...job,definition_json:workflow.definition_json},
@@ -156,7 +157,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   await env.DB.prepare(`INSERT INTO workflow_node_runs(id,execution_id,node_id,status,input_json,output_json)
    VALUES(?,?,?,'running',?,?) ON CONFLICT(execution_id,node_id) DO UPDATE SET
    status='running',output_json=excluded.output_json,finished_at=NULL`)
-   .bind(crypto.randomUUID(),job.id,node.id,JSON.stringify({prompt:prompt.trim()}),JSON.stringify(nodeOutput)).run();
+   .bind(crypto.randomUUID(),job.id,node.id,JSON.stringify({prompt:promptText}),JSON.stringify(nodeOutput)).run();
 
   if (videoStatus.status === "queued" || videoStatus.status === "running") {
    await env.DB.prepare(`UPDATE workflow_executions SET status='queued',claimed_at=NULL,
