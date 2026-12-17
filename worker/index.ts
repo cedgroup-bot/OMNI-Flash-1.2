@@ -287,7 +287,16 @@ async function handle(request:Request,env:Env):Promise<Response>{
    if(!ordered)return json({error:"Workflow graph contains a cycle or invalid dependency."},400);
    const unsupported=ordered.find(node=>!["llm.generate","video.generate","media.inspect","media.assemble"].includes(node.type));
    if(unsupported)return json({error:"This executor supports LLM, video generation, media inspection, and media assembly nodes.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
-   if(ordered.some(node=>(node.type==="llm.generate"&&(typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim()||(node.config.prompt as string).length>12000))||(node.type==="video.generate"&&((typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim())&&(typeof node.config?.prompt_from_node!=="string"||!Number.isInteger(node.config?.scene_index)))))return json({error:"Every generation node requires a prompt of 1–12,000 characters."},400);
+   const invalidPrompt=ordered.some(node=>{
+    if(node.type==="llm.generate")return typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim()||(node.config.prompt as string).length>12000;
+    if(node.type==="video.generate"){
+     const hasPrompt=typeof node.config?.prompt==="string"&&(node.config.prompt as string).trim().length>0&&(node.config.prompt as string).length<=12000;
+     const hasScriptReference=typeof node.config?.prompt_from_node==="string"&&Number.isInteger(node.config?.scene_index);
+     return !hasPrompt&&!hasScriptReference;
+    }
+    return false;
+   });
+   if(invalidPrompt)return json({error:"Every generation node needs a valid prompt or an AI-script scene reference."},400);
    if(ordered.some(node=>node.type==="llm.generate")&&(!env.OMNI_INFERENCE_URL||!env.OMNI_INFERENCE_TOKEN))return json({error:"OMNI self-hosted inference is not configured. No workflow was queued.",code:"INFERENCE_NOT_CONFIGURED"},503);
    if(ordered.some(node=>["video.generate","media.inspect","media.assemble"].includes(node.type))&&(!env.OMNI_VIDEO_URL?.startsWith("https://")||!env.OMNI_VIDEO_TOKEN))return json({error:"Private OMNI Video GPU service is not configured. No workflow was queued.",code:"VIDEO_NOT_CONFIGURED"},503);
    const ip=request.headers.get("CF-Connecting-IP")||user.uid;
