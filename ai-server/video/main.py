@@ -99,9 +99,10 @@ def initialize() -> None:
 
 
 def cleanup_expired_jobs() -> int:
-    """Delete terminal jobs and their MP4 files after the configured retention period."""
+    """Remove expired MP4s before deleting metadata; retain rows when file deletion fails."""
     cutoff = int(time.time()) - max(3600, JOB_RETENTION_SECONDS)
-    removed_paths: list[Path] = []
+    output_root = OUTPUT_DIR.resolve()
+    removed = 0
     with db() as conn:
         rows = conn.execute(
             """SELECT id, output_path FROM video_jobs
@@ -109,18 +110,18 @@ def cleanup_expired_jobs() -> int:
             (cutoff,),
         ).fetchall()
         for row in rows:
-            if row["output_path"]:
-                candidate = Path(row["output_path"]).resolve()
-                if candidate.parent == OUTPUT_DIR.resolve() and candidate.suffix == ".mp4":
-                    removed_paths.append(candidate)
-        conn.execute(
-            """DELETE FROM video_jobs
-               WHERE status IN ('succeeded', 'failed') AND updated_at < ?""",
-            (cutoff,),
-        )
-    for path in removed_paths:
-        path.unlink(missing_ok=True)
-    return len(rows)
+            raw_path = row["output_path"]
+            if raw_path:
+                candidate = Path(raw_path).resolve()
+                if candidate.parent == output_root and candidate.suffix == ".mp4":
+                    try:
+                        candidate.unlink(missing_ok=True)
+                    except OSError:
+                        logger.exception("Could not delete expired video file for job %s", row["id"])
+                        continue
+            conn.execute("DELETE FROM video_jobs WHERE id=?", (row["id"],))
+            removed += 1
+    return removed
 
 
 def select_video_dtype() -> tuple[Any, str]:
