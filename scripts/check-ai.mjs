@@ -45,16 +45,18 @@ assert(worker.includes('sub==="run"&&request.method==="POST"'), "Workflow execut
 assert(worker.includes("workflow_node_runs"), "Per-node execution persistence missing.");
 assert(worker.includes("NODE_SERVICE_UNAVAILABLE"), "Unsupported video/media nodes must fail explicitly.");
 assert(worker.includes("INFERENCE_NOT_CONFIGURED"), "Workflow must not report fake success without inference.");
-assert(worker.includes("status='succeeded'"), "Workflow success state persistence missing.");
-assert(worker.includes("status='failed'"), "Workflow failure state persistence missing.");
+assert((worker + queue).includes("status='succeeded'"), "Workflow success state persistence missing.");
+assert((worker + queue).includes("status='failed'"), "Workflow failure state persistence missing.");
 console.log("OMNI Core self-hosted AI checks passed.");
 
 assert(worker.includes('status:\\"queued\\"') || worker.includes("'queued'"), "Workflow run must enqueue rather than execute inline.");
 assert(worker.includes('processWorkflowQueue(env)'), "Scheduled worker must invoke the queue processor.");
 assert(worker.includes('flowMatch[4]==="cancel"'), "Workflow execution cancellation route missing.");
+assert(worker.includes("},202);"), "Workflow run must return HTTP 202 Accepted after enqueue.");
 assert(wrangler.includes('"crons": ["* * * * *"]'), "D1 queue polling Cron Trigger missing.");
 assert(queue.includes("UPDATE workflow_executions SET status='running'") && queue.includes("RETURNING id"), "Queue claim must atomically claim one queued job.");
 assert(queue.includes("AbortSignal.timeout(60000)"), "Model node execution must have a bounded timeout.");
 assert(queue.includes("cancel_requested"), "Queue worker must observe cancellation requests.");
+assert(queue.includes("next_attempt_at") && queue.includes("max_attempts"), "Queue retry scheduling and attempt bounds missing.");
 assert(queue.includes("attempt_count < job.max_attempts"), "Transient retry limit missing.");
 assert(queueMigration.includes("claimed_at") && queueMigration.includes("next_attempt_at") && queueMigration.includes("node_index"), "Queue persistence migration missing lease, retry, and progress state.");
