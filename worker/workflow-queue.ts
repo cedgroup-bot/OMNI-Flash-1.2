@@ -281,7 +281,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
    signal:AbortSignal.timeout(60000),
    body:JSON.stringify({model:"omni-core",messages:[
     {role:"system",content:"You are an execution node in the OMNI workflow engine. Return the requested result directly."},
-    {role:"user",content:prompt + "\n\nWorkflow input: " + JSON.stringify(input) + "\n\nPrevious node outputs: " + JSON.stringify(outputs)}
+    {role:"user",content:promptText + "\n\nWorkflow input: " + JSON.stringify(input) + "\n\nPrevious node outputs: " + JSON.stringify(outputs)}
    ],max_tokens:900,temperature:0.7,stream:false})
   });
   if (!upstream.ok) {
