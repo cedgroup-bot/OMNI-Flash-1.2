@@ -7,6 +7,7 @@ const worker = read("../worker/index.ts");
 const gateway = read("../ai-server/gateway/main.py");
 const compose = read("../ai-server/docker-compose.yml");
 const home = read("../index.html");
+const wrangler = read("../wrangler.jsonc");
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -23,6 +24,7 @@ assert(worker.includes('path==="/api/ai/health"'), "Worker health route missing.
 assert(worker.includes('path==="/api/ai/chat"'), "Worker chat route missing.");
 assert(worker.includes("OMNI_INFERENCE_URL") && worker.includes("OMNI_INFERENCE_TOKEN"), "Worker must use private inference secrets.");
 assert(worker.includes("Authorization"), "Worker must authenticate to the private model gateway.");
+assert(worker.includes("AI_RATE_LIMITER") && wrangler.includes("\"name\": \"AI_RATE_LIMITER\""), "Anonymous AI rate limiting must be configured.");
 assert(gateway.includes("hmac.compare_digest"), "Gateway must compare the shared token safely.");
 assert(gateway.includes("MAX_MESSAGES") && gateway.includes("MAX_MESSAGE_CHARS"), "Gateway request validation missing.");
 assert(compose.includes("Qwen/Qwen3-4B-Instruct-2507") && compose.includes("vllm/vllm-openai"), "Self-hosted model runtime missing.");
