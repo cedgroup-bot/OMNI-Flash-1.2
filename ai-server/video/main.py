@@ -4,7 +4,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -32,13 +32,21 @@ class VideoRequest(BaseModel):
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
 
-def db() -> sqlite3.Connection:
+@contextmanager
+def db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def initialize() -> None:
@@ -80,9 +88,15 @@ def load_pipeline() -> WanPipeline:
         return _pipeline
 
 
-def generate_video(prompt: str, seed: int, destination: Path) -> None:
+def generate_video(prompt: str, seed: int, destination: Path, job_id: str) -> None:
     pipeline = load_pipeline()
     generator = torch.Generator(device="cpu").manual_seed(seed)
+
+    def report_step(_pipeline, step: int, _timestep, callback_kwargs: dict):
+        progress = min(95, 5 + int(((step + 1) / 30) * 90))
+        update_job(job_id, "running", progress)
+        return callback_kwargs
+
     result = pipeline(
         prompt=prompt,
         height=HEIGHT,
@@ -90,6 +104,7 @@ def generate_video(prompt: str, seed: int, destination: Path) -> None:
         num_frames=FRAMES,
         num_inference_steps=30,
         generator=generator,
+        callback_on_step_end=report_step,
     )
     frames = result.frames[0]
     export_to_video(frames, str(destination), fps=FPS)
@@ -133,7 +148,7 @@ def worker_loop() -> None:
             continue
         target = OUTPUT_DIR / f"{job['id']}.mp4"
         try:
-            generate_video(job["prompt"], job["seed"], target)
+            generate_video(job["prompt"], job["seed"], target, job["id"])
             update_job(job["id"], "succeeded", 100, str(target))
         except Exception:
             target.unlink(missing_ok=True)
