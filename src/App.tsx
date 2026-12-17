@@ -5,7 +5,8 @@ type Status = "todo" | "doing" | "done";
 type Workspace = { id: string; name: string; description: string; createdAt: string };
 type Task = { id: string; workspaceId: string; title: string; status: Status; priority: "low" | "medium" | "high"; dueDate: string; createdAt: string };
 type Store = { workspaces: Workspace[]; tasks: Task[] };
-type Page = "overview" | "tasks" | "workspaces";
+type Page = "overview" | "tasks" | "workspaces" | "video";
+type VideoJob = { id:string; status:string; progress:number; access_token:string };
 const KEY = "omni-flash-local-v1";
 const initial: Store = { workspaces: [{ id: "personal", name: "My workspace", description: "A fresh space for your ideas and priorities.", createdAt: new Date().toISOString() }], tasks: [] };
 const uid = () => crypto.randomUUID();
@@ -30,6 +31,18 @@ export default function App() {
   const [priority, setPriority] = useState<Task["priority"]>("medium");
   const [dueDate, setDueDate] = useState("");
   const [toast, setToast] = useState("");
+  const [videoPrompt,setVideoPrompt]=useState("");
+  const [videoBusy,setVideoBusy]=useState(false);
+  const [videoError,setVideoError]=useState("");
+  const [videoJob,setVideoJob]=useState<VideoJob|null>(()=>{try{return JSON.parse(localStorage.getItem("omni-video-job-v1")||"null") as VideoJob|null;}catch{return null;}});
+  const [videoDownloading,setVideoDownloading]=useState(false);
+  useEffect(()=>{if(videoJob)localStorage.setItem("omni-video-job-v1",JSON.stringify(videoJob));else localStorage.removeItem("omni-video-job-v1");},[videoJob]);
+  useEffect(()=>{
+    if(!videoJob||!["queued","running"].includes(videoJob.status))return;
+    let stopped=false;
+    const poll=async()=>{try{const response=await fetch("/api/videos/"+encodeURIComponent(videoJob.id),{headers:{"X-OMNI-Video-Token":videoJob.access_token}});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not check video status.");if(!stopped)setVideoJob(current=>current?.id===videoJob.id?{...current,...data}:current);}catch(error){if(!stopped)setVideoError(error instanceof Error?error.message:"Video status check failed.");}};
+    void poll();const timer=window.setInterval(poll,5000);return()=>{stopped=true;window.clearInterval(timer);};
+  },[videoJob?.id,videoJob?.access_token,videoJob?.status]);
 
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(store)); }, [store]);
   useEffect(() => { if (!store.workspaces.some(w => w.id === activeId)) setActiveId(store.workspaces[0]?.id ?? ""); }, [store.workspaces, activeId]);
@@ -57,7 +70,20 @@ export default function App() {
     if (!window.confirm('Delete "' + w.name + '" and all its tasks? This cannot be undone.')) return;
     setStore(s => ({ workspaces: s.workspaces.filter(x => x.id !== w.id), tasks: s.tasks.filter(t => t.workspaceId !== w.id) })); notify("Workspace deleted");
   }
-  const heading = page === "overview" ? "Overview" : page === "tasks" ? "Tasks" : "Workspaces";
+  const heading = page === "overview" ? "Overview" : page === "tasks" ? "Tasks" : page === "video" ? "Video Studio" : "Workspaces";
+  async function createVideo(e:FormEvent){
+    e.preventDefault();if(videoPrompt.trim().length<8)return;
+    setVideoBusy(true);setVideoError("");
+    try{const response=await fetch("/api/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:videoPrompt.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Video generation could not be started.");setVideoJob({id:data.id,status:data.status,progress:data.progress,access_token:data.access_token});setVideoPrompt("");}
+    catch(error){setVideoError(error instanceof Error?error.message:"Could not start video generation.");}
+    finally{setVideoBusy(false);}
+  }
+  async function downloadVideo(){
+    if(!videoJob)return;setVideoDownloading(true);setVideoError("");
+    try{const response=await fetch("/api/videos/"+encodeURIComponent(videoJob.id)+"/content",{headers:{"X-OMNI-Video-Token":videoJob.access_token}});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||"Video is not ready to download.");}const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="omni-video-"+videoJob.id+".mp4";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);}
+    catch(error){setVideoError(error instanceof Error?error.message:"Video download failed.");}
+    finally{setVideoDownloading(false);}
+  }
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -67,6 +93,7 @@ export default function App() {
         <button className={page === "overview" ? "nav-link active" : "nav-link"} onClick={() => setPage("overview")}><LayoutDashboard size={17}/> Overview</button>
         <button className={page === "tasks" ? "nav-link active" : "nav-link"} onClick={() => setPage("tasks")}><ListTodo size={17}/> My tasks <span className="nav-count">{openCount}</span></button>
         <button className={page === "workspaces" ? "nav-link active" : "nav-link"} onClick={() => setPage("workspaces")}><Folder size={17}/> Workspaces</button>
+        <button className={page === "video" ? "nav-link active" : "nav-link"} onClick={() => setPage("video")}><Zap size={17}/> Video Studio</button>
       </nav>
       <div className="side-caption space-caption">YOUR WORKSPACES <button title="Add workspace" onClick={() => setWorkspaceOpen(true)}><Plus size={15}/></button></div>
       <div className="workspace-nav">{store.workspaces.map(w => <button key={w.id} className={activeId === w.id ? "space-link selected" : "space-link"} onClick={() => { setActiveId(w.id); setPage("tasks"); }}><span className="space-dot"/><span>{w.name}</span></button>)}</div>
