@@ -108,7 +108,7 @@ def assemble_mp4(
     if transition not in ALLOWED_TRANSITIONS:
         raise MediaError("Unsupported scene transition.")
     transition_seconds = _seconds(transition_seconds, "Transition duration", 0, MAX_TRANSITION_SECONDS)
-    if width < 320 or width > 1920 or height < 240 or height > 1080 or fps not in {24, 25, 30, 50, 60}:
+    if (any(isinstance(value, bool) or not isinstance(value, int) for value in (width, height, fps))\n            or width < 320 or width > 1920 or height < 240 or height > 1080\n            or fps not in {24, 25, 30, 50, 60}):
         raise MediaError("Unsupported output dimensions or frame rate.")
 
     normalized: list[tuple[Path, float]] = []
