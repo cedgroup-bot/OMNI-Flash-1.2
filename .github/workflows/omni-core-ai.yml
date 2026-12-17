@@ -21,7 +21,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
+      - name: Install Node dependencies
         run: npm install
       - name: Type check and build
         run: |
@@ -29,5 +29,9 @@ jobs:
           npm run build
       - name: Validate OMNI Core integration
         run: npm run test:ai
+      - name: Install gateway test dependencies
+        run: python -m pip install fastapi==0.115.12 uvicorn==0.34.2 httpx==0.28.1
+      - name: Run gateway regression tests
+        run: python -m unittest discover -s ai-server/gateway -p 'test_*.py' -v
       - name: Validate gateway Python syntax
         run: python -m py_compile ai-server/gateway/main.py
