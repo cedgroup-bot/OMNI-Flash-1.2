@@ -66,9 +66,9 @@ Poll the returned `status_url` with the same authorization and owner headers. Do
 
 ## Operational constraints
 
-- SQLite provides durable single-host queue metadata, not multi-host scheduling. Run exactly one service replica against this database.
+- SQLite provides durable single-host queue metadata, not multi-host scheduling. Run exactly one service replica against this database. The queue is capped at 20 waiting jobs by default; tune `OMNI_VIDEO_MAX_QUEUED_JOBS` only after sizing disk and GPU capacity.
 - A process restart requeues jobs marked running. A job may therefore be regenerated after a crash; exactly-once GPU execution is not guaranteed.
-- Generated MP4 files and model weights are stored on persistent local volumes. This first version does not yet integrate R2/S3 object storage or retention cleanup.
+- Generated MP4 files and model weights are stored on persistent local volumes. Terminal job records and MP4 files are automatically cleaned after seven days by default; tune `OMNI_VIDEO_JOB_RETENTION_SECONDS` to change retention. R2/S3 object storage is not integrated yet.
 - The API token is a private service credential. Never expose the video port publicly or put the token in browser code.
 - The existing Qwen LLM and Wan video model are separate GPU workloads. Do not schedule them concurrently on one GPU unless measured VRAM headroom supports both; a separate GPU host is recommended. The video Compose service is opt-in for this reason.
 - The Worker-to-video proxy and browser workflow integration are present in the feature branch, but the service has not yet been run against a provisioned GPU. A successful CI build or unit test does not prove real video generation. Verify on the target GPU before advertising the feature as live.
