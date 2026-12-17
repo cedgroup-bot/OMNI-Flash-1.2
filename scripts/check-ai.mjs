@@ -6,7 +6,7 @@ const html = read("../ai.html");
 const worker = read("../worker/index.ts");
 const gateway = read("../ai-server/gateway/main.py");
 const compose = read("../ai-server/docker-compose.yml");
-const app = read("../src/App.tsx");
+const home = read("../index.html");
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -28,5 +28,5 @@ assert(gateway.includes("MAX_MESSAGES") && gateway.includes("MAX_MESSAGE_CHARS")
 assert(compose.includes("Qwen/Qwen3-4B-Instruct-2507") && compose.includes("vllm/vllm-openai"), "Self-hosted model runtime missing.");
 assert(compose.includes('127.0.0.1:8080:8080'), "Gateway must not bind to all host interfaces by default.");
 assert(!/puter|openrouter|generativelanguage\.googleapis\.com/i.test(html + worker + gateway), "Retired third-party inference integration found.");
-assert(app.includes('AI Assistant') || app.includes('OMNI AI'), "Workspace navigation must link to OMNI AI.");
+assert(home.includes('href="/ai.html"'), "Workspace homepage must link to OMNI AI.");
 console.log("OMNI Core self-hosted AI checks passed.");
