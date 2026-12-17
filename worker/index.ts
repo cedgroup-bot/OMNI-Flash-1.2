@@ -72,9 +72,9 @@ async function handleVideo(request:Request,env:Env,user:Auth):Promise<Response>{
  let target:string,method=request.method,body:string|undefined;
  const create= new URL(request.url).pathname==="/api/videos";
  if(create){
-  const length=Number(request.headers.get("content-length")||0);
-  if(length>8192)return json({error:"Video request is too large."},413);
-  const input=await request.json().catch(()=>null) as {prompt?:unknown;seed?:unknown}|null;
+  const raw=await request.text();
+  if(raw.length>8192)return json({error:"Video request is too large."},413);
+  const input=JSON.parse(raw||"null") as {prompt?:unknown;seed?:unknown}|null;
   if(!input||typeof input.prompt!=="string"||input.prompt.trim().length<8||input.prompt.length>4000)return json({error:"Prompt must contain 8–4,000 characters."},400);
   if(input.seed!==undefined&&(!Number.isInteger(input.seed)||Number(input.seed)<0||Number(input.seed)>2147483647))return json({error:"Seed must be an integer between 0 and 2,147,483,647."},400);
   const allowance=await env.AI_RATE_LIMITER.limit({key:"video:"+user.uid});
