@@ -105,7 +105,7 @@ export default function App() {
     setSceneScriptBusy(true);setMediaError("");
     try{
       const response=await fetch("/api/ai/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:[
-        {role:"system",content:"You are OMNI's video pre-production engine. Return only valid JSON, with no markdown or commentary. Shape: {\\"title\\":string,\\"scenes\\":[{\\"visual_prompt\\":string}]}. Create 1 to 4 visually distinct, chronologically ordered scenes. Each visual_prompt must be a production-ready text-to-video prompt describing subject, action, camera, environment, and lighting. Keep each prompt under 1200 characters."},
+        {role:"system",content:'You are the OMNI video pre-production engine. Return only valid JSON, with no markdown or commentary. Shape: {"title":string,"scenes":[{"visual_prompt":string}]}. Create 1 to 4 visually distinct, chronologically ordered scenes. Each visual_prompt must be a production-ready text-to-video prompt describing subject, action, camera, environment, and lighting. Keep each prompt under 1200 characters.'},
         {role:"user",content:"Create a short cinematic video plan from this idea: "+videoPrompt.trim()}
       ],max_tokens:900,temperature:0.5})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"OMNI script generation failed.");
