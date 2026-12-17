@@ -47,9 +47,19 @@ services:
     volumes:
       - video-data:/data
       - wan-model-cache:/models
+    # Loopback-only host binding: a host-level Cloudflare Tunnel can reach
+    # localhost:8090 without exposing the GPU service to the public internet.
+    ports:
+      - "127.0.0.1:8090:8090"
     gpus: all
     restart: unless-stopped
     networks: [omni-private]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 30m
 
   gateway:
     build:
