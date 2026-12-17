@@ -40,4 +40,4 @@ jobs:
       - name: Run video API and real media-engine regression tests
         run: python -m unittest discover -s ai-server/video -p 'test_*.py' -v
       - name: Validate Python syntax
-        run: python -m py_compile ai-server/gateway/main.py ai-server/video/main.py ai-server/video/media_engine.py
+        run: python -m py_compile ai-server/gateway/main.py ai-server/video/main.py ai-server/video/media_engine.py ai-server/smoke_test_video.py
