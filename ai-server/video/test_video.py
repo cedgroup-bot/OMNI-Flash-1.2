@@ -117,6 +117,41 @@ class VideoApiRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(missing.status_code, 401)
         self.assertEqual(invalid.status_code, 401)
 
+    async def test_video_submission_is_idempotent_per_owner(self):
+        headers = self.headers()
+        headers["Idempotency-Key"] = "flow-execution-1-video-node"
+        first = await self.client.post(
+            "/v1/videos", headers=headers,
+            json={"prompt": "A cinematic ocean at sunrise", "seed": 42},
+        )
+        second = await self.client.post(
+            "/v1/videos", headers=headers,
+            json={"prompt": "A cinematic ocean at sunrise", "seed": 42},
+        )
+        self.assertEqual(first.status_code, 202)
+        self.assertEqual(second.status_code, 202)
+        self.assertEqual(first.json()["id"], second.json()["id"])
+        conflict = await self.client.post(
+            "/v1/videos", headers=headers,
+            json={"prompt": "A different cinematic mountain scene", "seed": 42},
+        )
+        self.assertEqual(conflict.status_code, 409)
+
+    async def test_video_idempotency_keys_are_scoped_to_owner(self):
+        headers_a = self.headers("owner-a")
+        headers_b = self.headers("owner-b")
+        headers_a["Idempotency-Key"] = "same-key"
+        headers_b["Idempotency-Key"] = "same-key"
+        first = await self.client.post(
+            "/v1/videos", headers=headers_a,
+            json={"prompt": "A cinematic ocean at sunrise", "seed": 42},
+        )
+        second = await self.client.post(
+            "/v1/videos", headers=headers_b,
+            json={"prompt": "A cinematic ocean at sunrise", "seed": 42},
+        )
+        self.assertNotEqual(first.json()["id"], second.json()["id"])
+
     async def test_accepts_valid_request_and_persists_seed(self):
         response = await self.submit()
         self.assertEqual(response.status_code, 202)
