@@ -81,6 +81,7 @@ def initialize() -> None:
                 progress INTEGER NOT NULL DEFAULT 0,
                 output_path TEXT,
                 error_code TEXT,
+                idempotency_key TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )
@@ -89,6 +90,12 @@ def initialize() -> None:
         conn.execute(
             "UPDATE video_jobs SET status='queued', progress=0, updated_at=? WHERE status='running'",
             (int(time.time()),),
+        )
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(video_jobs)")}
+        if "idempotency_key" not in columns:
+            conn.execute("ALTER TABLE video_jobs ADD COLUMN idempotency_key TEXT")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_video_jobs_owner_idempotency ON video_jobs(owner_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_video_jobs_queue ON video_jobs(status, created_at)"
@@ -327,16 +334,38 @@ async def create_video(
     payload: VideoRequest,
     authorization: str | None = Header(default=None),
     x_omni_user_id: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None),
 ) -> JSONResponse:
     owner = require_auth(authorization, x_omni_user_id)
     if not TOKEN:
         raise HTTPException(status_code=503, detail="Video service is not configured.")
+    if idempotency_key is not None and (
+        not idempotency_key or len(idempotency_key) > 128
+        or any(ord(c) < 33 or ord(c) > 126 for c in idempotency_key)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid Idempotency-Key.")
     job_id = secrets.token_urlsafe(24)
     now = int(time.time())
     seed = payload.seed if payload.seed is not None else secrets.randbelow(2**31)
     with db() as conn:
-        # Serialize capacity checks so concurrent submissions cannot overfill the queue.
+        # Serialize deduplication and capacity checks across concurrent submissions.
         conn.execute("BEGIN IMMEDIATE")
+        if idempotency_key:
+            existing = conn.execute(
+                "SELECT id, status, progress, prompt, seed FROM video_jobs WHERE owner_id=? AND idempotency_key=?",
+                (owner, idempotency_key),
+            ).fetchone()
+            if existing:
+                if existing["prompt"] != payload.prompt.strip() or (
+                    payload.seed is not None and existing["seed"] != payload.seed
+                ):
+                    raise HTTPException(status_code=409, detail="Idempotency key was already used for a different video request.")
+                return JSONResponse(
+                    {"id": existing["id"], "status": existing["status"],
+                     "progress": existing["progress"],
+                     "status_url": f"/v1/videos/{existing['id']}"},
+                    status_code=202, headers={"Cache-Control": "no-store"},
+                )
         queued = conn.execute(
             "SELECT COUNT(*) FROM video_jobs WHERE status='queued'"
         ).fetchone()[0]
@@ -348,9 +377,9 @@ async def create_video(
             )
         conn.execute(
             """INSERT INTO video_jobs
-               (id, owner_id, prompt, seed, status, progress, created_at, updated_at)
-               VALUES (?, ?, ?, ?, 'queued', 0, ?, ?)""",
-            (job_id, owner, payload.prompt.strip(), seed, now, now),
+               (id, owner_id, prompt, seed, status, progress, idempotency_key, created_at, updated_at)
+               VALUES (?, ?, ?, ?, 'queued', 0, ?, ?, ?)""",
+            (job_id, owner, payload.prompt.strip(), seed, idempotency_key, now, now),
         )
     return JSONResponse({"id": job_id, "status": "queued", "progress": 0,
                          "status_url": f"/v1/videos/{job_id}"},
