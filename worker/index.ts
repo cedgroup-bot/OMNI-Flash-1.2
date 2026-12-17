@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { processWorkflowQueue } from "./workflow-queue";
 interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string; AI_RATE_LIMITER:RateLimit }
 interface Auth { uid:string; email:string }
 const firebaseKeys=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
@@ -100,7 +101,7 @@ async function handle(request:Request,env:Env):Promise<Response>{
   await env.DB.prepare("INSERT INTO workflows(id,owner_uid,name,description,definition_json) VALUES(?,?,?,?,?)").bind(flowId,user.uid,body.name.trim(),body.description,serialized).run();
   return json({workflow:{id:flowId,name:body.name.trim(),description:body.description,definition:body.definition,version:1}},201);
  }
- const flowMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)(?:\/(executions|run)(?:\/([0-9a-f-]+))?)?$/i);
+ const flowMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)(?:\/(executions|run)(?:\/([0-9a-f-]+))?(?:\/(cancel))?)?$/i);
  if(flowMatch){
   const flowId=flowMatch[1],sub=flowMatch[2]||null,executionId=flowMatch[3]||null;
   const flow=await env.DB.prepare("SELECT id,name,description,definition_json,version,created_at,updated_at FROM workflows WHERE id=? AND owner_uid=?").bind(flowId,user.uid).first<{id:string;name:string;description:string;definition_json:string;version:number;created_at:string;updated_at:string}>();
@@ -117,6 +118,12 @@ async function handle(request:Request,env:Env):Promise<Response>{
    const nodes=await env.DB.prepare("SELECT node_id,status,input_json,output_json,error_message,started_at,finished_at FROM workflow_node_runs WHERE execution_id=? ORDER BY started_at ASC").bind(executionId).all();
    return json({execution:{...execution,input:JSON.parse(execution.input_json),outputs:execution.output_json?JSON.parse(execution.output_json):null},nodes:nodes.results.map((node:any)=>({...node,input:JSON.parse(node.input_json),output:node.output_json?JSON.parse(node.output_json):null}))});
   }
+  if(sub==="executions"&&executionId&&flowMatch[4]==="cancel"&&request.method==="POST"){
+   const result=await env.DB.prepare("UPDATE workflow_executions SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END,cancel_requested=CASE WHEN status='running' THEN 1 ELSE cancel_requested END,finished_at=CASE WHEN status='queued' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE finished_at END WHERE id=? AND workflow_id=? AND owner_uid=? AND status IN ('queued','running')").bind(executionId,flowId,user.uid).run();
+   if(!result.meta.changes)return json({error:"Execution not found or already finished."},404);
+   const execution=await env.DB.prepare("SELECT id,status,cancel_requested FROM workflow_executions WHERE id=? AND owner_uid=?").bind(executionId,user.uid).first();
+   return json({execution,cancellation:"requested"});
+  }
   if(sub==="run"&&request.method==="POST"){
    const body=await request.json().catch(()=>null) as {input?:unknown}|null;
    const input=body?.input??{};
@@ -126,40 +133,15 @@ async function handle(request:Request,env:Env):Promise<Response>{
    const ordered=orderFlow(definition.nodes,definition.edges);
    if(!ordered)return json({error:"Workflow graph contains a cycle or invalid dependency."},400);
    const unsupported=ordered.find(node=>node.type!=="llm.generate");
-   if(unsupported)return json({error:"This execution version supports llm.generate only. Video and media nodes require their dedicated services.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
-   const inferenceUrl=env.OMNI_INFERENCE_URL?.replace(/\/+$/, ""),inferenceToken=env.OMNI_INFERENCE_TOKEN;
-   if(!inferenceUrl||!inferenceToken)return json({error:"OMNI self-hosted inference is not configured. No workflow was executed.",code:"INFERENCE_NOT_CONFIGURED"},503);
+   if(unsupported)return json({error:"This queue worker currently supports llm.generate only. Video and media nodes require their dedicated services.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
+   if(ordered.some(node=>typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim()||(node.config.prompt as string).length>12000))return json({error:"Every llm.generate node requires a prompt of 1–12,000 characters."},400);
+   if(!env.OMNI_INFERENCE_URL||!env.OMNI_INFERENCE_TOKEN)return json({error:"OMNI self-hosted inference is not configured. No workflow was queued.",code:"INFERENCE_NOT_CONFIGURED"},503);
    const ip=request.headers.get("CF-Connecting-IP")||user.uid;
    const allowance=await env.AI_RATE_LIMITER.limit({key:"flow:"+ip});
    if(!allowance.success)return json({error:"Workflow execution limit reached. Try again in one minute."},429);
    const executionId=id();
-   await env.DB.prepare("INSERT INTO workflow_executions(id,workflow_id,owner_uid,status,input_json,started_at) VALUES(?,?,?,'running',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(executionId,flowId,user.uid,JSON.stringify(input)).run();
-   const outputs:Record<string,unknown>={};
-   let activeNodeId:string|null=null;
-   try{
-    for(const node of ordered){
-     activeNodeId=node.id;
-     const nodeRunId=id();
-     await env.DB.prepare("INSERT INTO workflow_node_runs(id,execution_id,node_id,status,input_json) VALUES(?,?,?,'running',?)").bind(nodeRunId,executionId,node.id,JSON.stringify({workflow_input:input,previous_outputs:outputs})).run();
-     const prompt=node.config?.prompt;
-     if(typeof prompt!=="string"||!prompt.trim()||prompt.length>12000)throw new Error("Node "+node.id+" requires a prompt of 1–12,000 characters.");
-     const upstream=await fetch(inferenceUrl+"/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+inferenceToken,"Content-Type":"application/json"},body:JSON.stringify({model:"omni-core",messages:[{role:"system",content:"You are an execution node in the OMNI workflow engine. Return the requested result directly."},{role:"user",content:prompt+"\n\nWorkflow input: "+JSON.stringify(input)+"\n\nPrevious node outputs: "+JSON.stringify(outputs)}],max_tokens:900,temperature:0.7,stream:false})});
-     if(!upstream.ok)throw new Error("Inference service returned HTTP "+upstream.status+" for node "+node.id+".");
-     const result=await upstream.json() as {choices?:{message?:{content?:unknown}}[]};
-     const content=result.choices?.[0]?.message?.content;
-     if(typeof content!=="string")throw new Error("Inference service returned no text for node "+node.id+".");
-     outputs[node.id]={text:content};
-     await env.DB.prepare("UPDATE workflow_node_runs SET status='succeeded',output_json=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE execution_id=? AND node_id=?").bind(JSON.stringify(outputs[node.id]),executionId,node.id).run();
-     activeNodeId=null;
-    }
-    await env.DB.prepare("UPDATE workflow_executions SET status='succeeded',output_json=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_uid=?").bind(JSON.stringify(outputs),executionId,user.uid).run();
-    return json({execution:{id:executionId,status:"succeeded",outputs}},200);
-   }catch(error){
-    const message=error instanceof Error?error.message:"Workflow execution failed.";
-    if(activeNodeId)await env.DB.prepare("UPDATE workflow_node_runs SET status='failed',error_message=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE execution_id=? AND node_id=?").bind(message.slice(0,500),executionId,activeNodeId).run();
-    await env.DB.prepare("UPDATE workflow_executions SET status='failed',error_code='NODE_EXECUTION_FAILED',error_message=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_uid=?").bind(message.slice(0,500),executionId,user.uid).run();
-    return json({execution:{id:executionId,status:"failed",error:message,completed_nodes:Object.keys(outputs),outputs}},502);
-   }
+   await env.DB.prepare("INSERT INTO workflow_executions(id,workflow_id,owner_uid,status,input_json,node_index,outputs_json,attempt_count,max_attempts,next_attempt_at) VALUES(?,?,?,'queued',?,0,'{}',0,3,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(executionId,flowId,user.uid,JSON.stringify(input)).run();
+   return json({execution:{id:executionId,status:"queued",poll_url:"/api/flows/"+flowId+"/executions/"+executionId}},202);
   }
  }
  if(path==="/api/workspaces"&&request.method==="GET"){
@@ -204,4 +186,4 @@ async function handle(request:Request,env:Env):Promise<Response>{
  }
  return json({error:"Not found"},404);
 }
-export default {async fetch(request:Request,env:Env):Promise<Response>{try{return await handle(request,env);}catch(error){console.error("OMNI request failed",error);return json({error:"Internal server error"},500);}}};
+export default {async fetch(request:Request,env:Env):Promise<Response>{try{return await handle(request,env);}catch(error){console.error("OMNI request failed",error);return json({error:"Internal server error"},500);}},async scheduled(_controller:ScheduledController,env:Env,ctx:ExecutionContext){ctx.waitUntil(processWorkflowQueue(env).catch(error=>console.error("OMNI workflow queue tick failed",error)));}};
