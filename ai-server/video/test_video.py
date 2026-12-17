@@ -105,6 +105,45 @@ class VideoApiRegressionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 409)
 
+    async def test_rejects_whitespace_only_prompt(self):
+        response = await self.submit(prompt="        ")
+        self.assertEqual(response.status_code, 422)
+
+    async def test_startup_recovers_interrupted_running_jobs(self):
+        with video.db() as conn:
+            conn.execute(
+                """INSERT INTO video_jobs
+                   (id, owner_id, prompt, seed, status, progress, created_at, updated_at)
+                   VALUES ('interrupted', 'owner-a', 'A test video prompt', 7, 'running', 48, 1, 1)"""
+            )
+        video.initialize()
+        with video.db() as conn:
+            row = conn.execute(
+                "SELECT status, progress FROM video_jobs WHERE id='interrupted'"
+            ).fetchone()
+        self.assertEqual((row["status"], row["progress"]), ("queued", 0))
+
+    async def test_successful_mp4_is_delivered_only_to_its_owner(self):
+        created = await self.submit()
+        job_id = created.json()["id"]
+        video.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        output = video.OUTPUT_DIR / f"{job_id}.mp4"
+        output.write_bytes(b"fake-mp4-content")
+        with video.db() as conn:
+            conn.execute(
+                "UPDATE video_jobs SET status='succeeded', progress=100, output_path=? WHERE id=?",
+                (str(output), job_id),
+            )
+        denied = await self.client.get(
+            f"/v1/videos/{job_id}/content", headers=self.headers("owner-b")
+        )
+        allowed = await self.client.get(
+            f"/v1/videos/{job_id}/content", headers=self.headers("owner-a")
+        )
+        self.assertEqual(denied.status_code, 404)
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.content, b"fake-mp4-content")
+
     async def test_expired_terminal_job_and_mp4_are_removed(self):
         video.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         output = video.OUTPUT_DIR / "expired.mp4"
