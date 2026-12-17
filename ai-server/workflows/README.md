@@ -37,11 +37,11 @@ Execution states: `draft`, `queued`, `running`, `succeeded`, `failed`, `cancelle
 
 - `llm.generate`: call OMNI Core language inference.
 - `video.generate`: submit and poll a job on the private OMNI Video Engine. Workflow submissions use a stable idempotency key so Worker retries do not create duplicate GPU jobs; successful outputs are downloaded through an authenticated, owner-checked Worker route.
-- `media.inspect`: planned; not executable yet.
-- `media.assemble`: planned; controlled FFmpeg rendering is not executable yet.
+- `media.inspect`: inspect an earlier generated video or an uploaded audio asset using FFprobe.
+- `media.assemble`: resolve earlier video-generation nodes in an explicit scene order, apply FFmpeg transitions, optionally add an uploaded narration/music track, and persist a validated MP4.
 - `output.publish`: planned; not executable yet.
 
-Node configuration is data, never executable JavaScript or shell commands. The workflow runner must not accept arbitrary URLs, shell arguments, or user-provided code.
+Node configuration is data, never executable JavaScript or shell commands. The workflow runner must not accept arbitrary URLs, shell arguments, or user-provided code. Media nodes call only the private OMNI Video/Media service with owner-scoped IDs; FFmpeg arguments are built by the server, never supplied by the model.
 
 ## Production requirements
 
@@ -55,4 +55,4 @@ Use durable persistence and a queue (for example, Cloudflare Queues plus D1 meta
 - Enforce ownership for workflow, execution, and asset reads.
 - Cancel pending work and propagate cancellation to supported model jobs.
 - Record timing, usage, failure reason, and output asset metadata for every node.
-- End-to-end test: prompt -> script -> scenes -> video job -> media validation -> MP4 output.
+- End-to-end test: prompt -> script -> scenes -> video jobs -> FFprobe inspection -> FFmpeg scene assembly and transitions -> narration/music mix -> final MP4 validation -> owner-protected download.
