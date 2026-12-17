@@ -1,46 +1,48 @@
 # OMNI Video Engine
 
-## Goal
+This is the first real, self-hosted text-to-video worker. It runs locally on an OMNI-controlled NVIDIA GPU host and does not call a hosted inference provider.
 
-Provide OMNI-controlled text-to-video and image-to-video generation. The video model runs on a GPU host; Cloudflare Workers coordinate requests and must not attempt GPU inference themselves.
+## Model and limits
 
-## Model strategy
+- Model: `Wan-AI/Wan2.1-T2V-1.3B-Diffusers` (Apache-2.0).
+- Initial output: 832×480 landscape, 81 frames, 16 FPS (about five seconds).
+- One generation worker per service process; requests are queued in SQLite.
+- Text-to-video only in this first engine. Image-to-video, audio, editing, and multi-GPU scheduling are not implemented yet.
+- The service loads the model during startup and does not become healthy until CUDA and model weights initialize successfully.
 
-Start with an open video model that can be self-hosted, such as Wan 2.1 T2V 1.3B. Keep the model identifier configurable so OMNI can evaluate alternatives without changing the public API. Do not describe Qwen3-4B as a video model: it is the language/reasoning model used to interpret requests, write scripts, and produce scene prompts.
+Wan's 1.3B checkpoint is the smaller starting point. Published model material describes roughly 8.19 GB VRAM in favorable configurations, while Diffusers documentation examples may require around 11 GB or more depending on versions and settings. Plan for at least 16 GB VRAM and benchmark on the actual GPU before production use. The first run downloads model weights into the persistent `wan-model-cache` volume.
 
-Before choosing a production checkpoint, validate its license, supported Diffusers version, VRAM requirements, output quality, and commercial-use conditions. Large video models require substantial GPU memory and storage. CPU-only hosting is not a practical production target.
+References:
+- [Wan 2.1 model card](https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B)
+- [Diffusers Wan pipeline documentation](https://huggingface.co/docs/diffusers/v0.33.1/en/api/pipelines/wan)
 
-## Service contract
+## Run on a GPU host
 
-The private video service will expose:
+1. Install Docker Compose and the NVIDIA Container Toolkit.
+2. Add a long random `OMNI_VIDEO_TOKEN` to `ai-server/.env` (alongside the existing model token).
+3. From `ai-server/`, start the optional video service with `docker compose --profile video up --build video`.
+4. The service listens on port 8090 inside the private `omni-private` Docker network. It has no public port mapping.
+5. Persist both `video-data` and `wan-model-cache`; losing `video-data` loses queued job metadata and generated files.
+6. Route requests through a trusted gateway. The gateway must set `X-OMNI-User-ID` from its verified Firebase identity; never trust a browser-supplied owner ID.
 
-- `GET /health` — readiness, loaded model ID, and available device.
-- `POST /v1/videos` — accept a prompt, optional image input, duration, aspect ratio, seed, and output settings; return a job ID.
-- `GET /v1/videos/{job_id}` — return queued/running/succeeded/failed state and progress.
-- `GET /v1/videos/{job_id}/content` — stream or redirect to the completed MP4 only after authorization.
+Example request from a trusted container on the private network:
 
-Jobs must be durable. Use a persistent queue and object storage for generated media; do not keep job state or MP4 files only in process memory or a container filesystem.
+```sh
+curl -X POST http://video:8090/v1/videos \
+  -H "Authorization: Bearer $OMNI_VIDEO_TOKEN" \
+  -H "X-OMNI-User-ID: firebase-uid-from-verified-token" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"A cinematic aerial view of a tropical island at sunrise, gentle waves and moving clouds","seed":42}'
+```
 
-## Security
+Poll the returned status URL using the same two headers. Download from its content URL only after status becomes `succeeded`.
 
-- Keep the video service private; expose it only through the authenticated OMNI gateway.
-- Never put model credentials or storage credentials in browser JavaScript.
-- Validate prompt length, duration, dimensions, content type, and upload size at both gateway and service.
-- Apply per-user quotas and concurrency limits before scheduling GPU work.
-- Use unguessable job IDs and verify ownership on status and download requests.
-- Set retention and deletion policies for uploaded source images and generated videos.
+## Operational constraints
 
-## Deployment prerequisites
-
-A GPU host with a compatible NVIDIA driver/runtime, sufficient VRAM for the selected checkpoint, persistent model cache, persistent job queue, and object storage is required. The repository alone cannot provision GPU hardware. No video is generated until this service is deployed and its private endpoint is connected.
-
-## Acceptance tests
-
-1. Health reports not-ready until weights are loaded.
-2. Invalid requests are rejected before GPU scheduling.
-3. A valid request returns a job ID without blocking the HTTP request.
-4. Job status moves through queued, running, and succeeded/failed.
-5. A successful job produces a playable MP4 with the requested aspect ratio.
-6. A user cannot inspect or download another user's job.
-7. Worker/service restart does not lose queued job metadata.
-8. Failed jobs expose a safe error and can be retried without duplicating completed outputs.
+- SQLite provides durable single-host queue metadata, not multi-host scheduling. Run exactly one service replica against this database.
+- A process restart requeues jobs marked running. A job may therefore be regenerated after a crash; exactly-once GPU execution is not guaranteed.
+- Generated MP4 files and model weights are stored on persistent local volumes. This first version does not yet integrate R2/S3 object storage or retention cleanup.
+- The API token is a private service credential. Do not put it in browser code or expose this port publicly.
+- The existing Qwen LLM and Wan video model are separate GPU workloads. Do not schedule them concurrently on one GPU unless measured VRAM headroom supports both; a separate GPU host is recommended. The video Compose service is opt-in for this reason.
+- The gateway-to-video proxy and browser workflow integration are not wired yet. The service is not currently reachable from the public website.
+- This source implementation has not yet been run against a provisioned GPU. A successful CI build or unit test does not prove real video generation. Verify on the target GPU before advertising the feature as live.
