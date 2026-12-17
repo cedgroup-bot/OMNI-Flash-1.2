@@ -61,8 +61,8 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
  const outputs = JSON.parse(job.outputs_json || "{}") as Record<string, unknown>;
  const definition = JSON.parse(workflow.definition_json) as {nodes:QueueNode[];edges:QueueEdge[]};
  const ordered = topologicalOrder(definition.nodes, definition.edges);
- if (!ordered || ordered.some(node => node.type !== "llm.generate")) {
-  await env.DB.prepare(`UPDATE workflow_executions SET status='failed',error_code='NODE_SERVICE_UNAVAILABLE',error_message='This queue worker currently supports llm.generate nodes only.',finished_at=${stamp},claimed_at=NULL WHERE id=?`).bind(job.id).run();
+ if (!ordered || ordered.some(node => !["llm.generate","video.generate"].includes(node.type))) {
+  await env.DB.prepare(`UPDATE workflow_executions SET status='failed',error_code='NODE_SERVICE_UNAVAILABLE',error_message='This queue worker supports llm.generate and video.generate nodes only.',finished_at=${stamp},claimed_at=NULL WHERE id=?`).bind(job.id).run();
   return;
  }
  if (job.cancel_requested) {
