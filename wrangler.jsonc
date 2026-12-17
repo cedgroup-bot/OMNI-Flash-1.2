@@ -19,6 +19,9 @@
   "vars": {
     "FIREBASE_PROJECT_ID": "omni-1-2-6502c"
   },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "observability": {
     "enabled": true
   },
