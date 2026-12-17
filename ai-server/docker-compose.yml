@@ -42,6 +42,7 @@ services:
       OMNI_VIDEO_MODEL: Wan-AI/Wan2.1-T2V-1.3B-Diffusers
       OMNI_VIDEO_DB: /data/jobs.sqlite
       OMNI_VIDEO_OUTPUT: /data/videos
+      OMNI_VIDEO_JOB_RETENTION_SECONDS: "2592000"
       HF_HOME: /models
       HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
     volumes:
