@@ -2,6 +2,8 @@ type QueueEnv = {
  DB: D1Database;
  OMNI_INFERENCE_URL?: string;
  OMNI_INFERENCE_TOKEN?: string;
+ OMNI_VIDEO_URL?: string;
+ OMNI_VIDEO_TOKEN?: string;
 };
 type QueueNode = { id: string; type: string; config?: Record<string, unknown> };
 type QueueEdge = { from: string; to: string };
@@ -78,6 +80,95 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Node " + node.id + " requires a prompt of 1–12,000 characters.", false);
   return;
  }
+
+ if (node.type === "video.generate") {
+  const videoBase = env.OMNI_VIDEO_URL?.replace(/\/+$/, "");
+  if (!videoBase || !env.OMNI_VIDEO_TOKEN || !videoBase.startsWith("https://")) {
+   await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Private OMNI Video service is not configured with an HTTPS URL and token.", false);
+   return;
+  }
+  const existing = await env.DB.prepare(
+   "SELECT output_json FROM workflow_node_runs WHERE execution_id=? AND node_id=?"
+  ).bind(job.id,node.id).first<{output_json:string|null}>();
+  let videoJobId: string;
+  if (!existing?.output_json) {
+   const submitted = await fetch(videoBase + "/v1/videos", {
+    method:"POST",
+    headers:{
+     "Authorization":"Bearer " + env.OMNI_VIDEO_TOKEN,
+     "X-OMNI-User-ID":job.owner_uid,
+     "Idempotency-Key":job.id + ":" + node.id,
+     "Content-Type":"application/json"
+    },
+    body:JSON.stringify({prompt:prompt.trim()})
+   });
+   if (!submitted.ok) {
+    await retryOrFail(env, {...job,definition_json:workflow.definition_json},
+     "Video service returned HTTP " + submitted.status + " while submitting node " + node.id + ".",
+     submitted.status===429 || submitted.status>=500);
+    return;
+   }
+   const created = await submitted.json() as {id?:unknown};
+   if (typeof created.id !== "string" || !created.id) {
+    await retryOrFail(env, {...job,definition_json:workflow.definition_json},
+     "Video service returned an invalid job identifier.", false);
+    return;
+   }
+   videoJobId=created.id;
+  } else {
+   const prior = JSON.parse(existing.output_json) as {video_job_id?:unknown};
+   if (typeof prior.video_job_id !== "string" || !prior.video_job_id) {
+    await retryOrFail(env, {...job,definition_json:workflow.definition_json},
+     "Stored video node state is invalid.", false);
+    return;
+   }
+   videoJobId=prior.video_job_id;
+  }
+
+  const statusResponse = await fetch(videoBase + "/v1/videos/" + encodeURIComponent(videoJobId), {
+   headers:{"Authorization":"Bearer " + env.OMNI_VIDEO_TOKEN,"X-OMNI-User-ID":job.owner_uid},
+   signal:AbortSignal.timeout(15000)
+  });
+  if (!statusResponse.ok) {
+   await retryOrFail(env, {...job,definition_json:workflow.definition_json},
+    "Video service returned HTTP " + statusResponse.status + " while checking node " + node.id + ".",
+    statusResponse.status===429 || statusResponse.status>=500);
+   return;
+  }
+  const videoStatus = await statusResponse.json() as {status?:unknown;progress?:unknown;error_code?:unknown};
+  const nodeOutput:Record<string,unknown>={video_job_id:videoJobId,status:videoStatus.status,progress:videoStatus.progress};
+  await env.DB.prepare(`INSERT INTO workflow_node_runs(id,execution_id,node_id,status,input_json,output_json)
+   VALUES(?,?,?,'running',?,?) ON CONFLICT(execution_id,node_id) DO UPDATE SET
+   status='running',output_json=excluded.output_json,finished_at=NULL`)
+   .bind(crypto.randomUUID(),job.id,node.id,JSON.stringify({prompt:prompt.trim()}),JSON.stringify(nodeOutput)).run();
+
+  if (videoStatus.status === "queued" || videoStatus.status === "running") {
+   await env.DB.prepare(`UPDATE workflow_executions SET status='queued',claimed_at=NULL,
+    next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+60 seconds') WHERE id=? AND status='running'`)
+    .bind(job.id).run();
+   return;
+  }
+  if (videoStatus.status !== "succeeded") {
+   const message="Video generation failed for node " + node.id + ".";
+   await env.DB.prepare(`UPDATE workflow_node_runs SET status='failed',error_message=?,finished_at=${stamp} WHERE execution_id=? AND node_id=?`)
+    .bind(message,job.id,node.id).run();
+   await env.DB.prepare(`UPDATE workflow_executions SET status='failed',error_code='VIDEO_GENERATION_FAILED',error_message=?,finished_at=${stamp},claimed_at=NULL WHERE id=? AND status='running'`)
+    .bind(message,job.id).run();
+   return;
+  }
+
+  const contentUrl="/api/flows/"+job.workflow_id+"/executions/"+job.id+"/nodes/"+node.id+"/content";
+  const completedOutput={video_job_id:videoJobId,status:"succeeded",content_url:contentUrl};
+  outputs[node.id]=completedOutput;
+  await env.DB.prepare(`UPDATE workflow_node_runs SET status='succeeded',output_json=?,finished_at=${stamp} WHERE execution_id=? AND node_id=?`)
+   .bind(JSON.stringify(completedOutput),job.id,node.id).run();
+  const nextVideoIndex=job.node_index+1;
+  const videoComplete=nextVideoIndex>=ordered.length;
+  await env.DB.prepare(`UPDATE workflow_executions SET status=?,node_index=?,outputs_json=?,output_json=?,attempt_count=0,claimed_at=NULL,next_attempt_at=${stamp},error_code=NULL,error_message=NULL,last_error=NULL,finished_at=CASE WHEN ? THEN ${stamp} ELSE NULL END WHERE id=? AND status='running'`)
+   .bind(videoComplete?"succeeded":"queued",nextVideoIndex,JSON.stringify(outputs),videoComplete?JSON.stringify(outputs):null,videoComplete?1:0,job.id).run();
+  return;
+ }
+
  const baseUrl = env.OMNI_INFERENCE_URL?.replace(/\/+$/, "");
  if (!baseUrl || !env.OMNI_INFERENCE_TOKEN) {
   await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Self-hosted inference is not configured.", false);
