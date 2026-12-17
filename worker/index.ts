@@ -176,13 +176,18 @@ async function handle(request:Request,env:Env):Promise<Response>{
   if(!owned)return json({error:"Execution not found"},404);
   const node=await env.DB.prepare("SELECT status,output_json FROM workflow_node_runs WHERE execution_id=? AND node_id=?").bind(executionId,nodeId).first<{status:string;output_json:string|null}>();
   if(!node||node.status!=="succeeded"||!node.output_json)return json({error:"Video output is not ready"},409);
-  let output:{video_job_id?:unknown};
-  try{output=JSON.parse(node.output_json) as {video_job_id?:unknown};}catch{return json({error:"Video output metadata is invalid"},500);}
-  if(typeof output.video_job_id!=="string"||!output.video_job_id)return json({error:"Video output metadata is invalid"},500);
-  const videoBase=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
-  if(!videoBase||!env.OMNI_VIDEO_TOKEN||!videoBase.startsWith("https://"))return json({error:"Private OMNI Video service is not configured"},503);
+  let output:{video_job_id?:unknown;media_output_id?:unknown};
+  try{output=JSON.parse(node.output_json) as {video_job_id?:unknown;media_output_id?:unknown};}catch{return json({error:"Media output metadata is invalid"},500);}
+  const videoBase=env.OMNI_VIDEO_URL?.replace(/\\/+$/,"");
+  if(!videoBase||!env.OMNI_VIDEO_TOKEN||!videoBase.startsWith("https://"))return json({error:"Private OMNI Media service is not configured"},503);
+  let mediaTarget:string;
+  if(typeof output.media_output_id==="string"&&output.media_output_id){
+   mediaTarget=videoBase+"/v1/media/outputs/"+encodeURIComponent(output.media_output_id)+"/content";
+  }else if(typeof output.video_job_id==="string"&&output.video_job_id){
+   mediaTarget=videoBase+"/v1/videos/"+encodeURIComponent(output.video_job_id)+"/content";
+  }else return json({error:"Media output metadata is invalid"},500);
   try{
-   const upstream=await fetch(videoBase+"/v1/videos/"+encodeURIComponent(output.video_job_id)+"/content",{
+   const upstream=await fetch(mediaTarget,{
     headers:{"Authorization":"Bearer "+env.OMNI_VIDEO_TOKEN,"X-OMNI-User-ID":user.uid}
    });
    if(!upstream.ok)return json({error:upstream.status===409?"Video output is not ready":"Video output could not be retrieved"},upstream.status===404?404:upstream.status===409?409:502);
@@ -225,8 +230,8 @@ async function handle(request:Request,env:Env):Promise<Response>{
    if(!Array.isArray(definition.nodes)||definition.nodes.length>10||!Array.isArray(definition.edges))return json({error:"This executor currently accepts up to 10 nodes."},400);
    const ordered=orderFlow(definition.nodes,definition.edges);
    if(!ordered)return json({error:"Workflow graph contains a cycle or invalid dependency."},400);
-   const unsupported=ordered.find(node=>!["llm.generate","video.generate"].includes(node.type));
-   if(unsupported)return json({error:"This executor supports llm.generate and video.generate nodes. Media assembly nodes are not available yet.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
+   const unsupported=ordered.find(node=>!["llm.generate","video.generate","media.inspect","media.assemble"].includes(node.type));
+   if(unsupported)return json({error:"This executor supports LLM, video generation, media inspection, and media assembly nodes.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
    if(ordered.some(node=>["llm.generate","video.generate"].includes(node.type)&&(typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim()||(node.config.prompt as string).length>12000)))return json({error:"Every generation node requires a prompt of 1–12,000 characters."},400);
    if(ordered.some(node=>node.type==="llm.generate")&&(!env.OMNI_INFERENCE_URL||!env.OMNI_INFERENCE_TOKEN))return json({error:"OMNI self-hosted inference is not configured. No workflow was queued.",code:"INFERENCE_NOT_CONFIGURED"},503);
    if(ordered.some(node=>node.type==="video.generate")&&(!env.OMNI_VIDEO_URL?.startsWith("https://")||!env.OMNI_VIDEO_TOKEN))return json({error:"Private OMNI Video GPU service is not configured. No workflow was queued.",code:"VIDEO_NOT_CONFIGURED"},503);
