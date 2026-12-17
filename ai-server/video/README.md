@@ -7,7 +7,7 @@ This is the first real, self-hosted text-to-video worker. It runs locally on an 
 - Model: `Wan-AI/Wan2.1-T2V-1.3B-Diffusers` (Apache-2.0).
 - Initial output: 832×480 landscape, 81 frames, 16 FPS (about five seconds).
 - One generation worker per service process; requests are queued in SQLite.
-- Text-to-video only in this first engine. Image-to-video, audio, editing, and multi-GPU scheduling are not implemented yet.
+- Wan generates source scenes; the FFmpeg media engine sequences completed scene MP4s, applies transitions, adds an uploaded narration/music track, inspects streams with FFprobe, and validates the final MP4 before publishing it.
 - The service loads the model during startup and does not become healthy until CUDA and model weights initialize successfully. `/health` reports the selected GPU, VRAM, and inference dtype without exposing credentials.
 - `OMNI_VIDEO_DTYPE=auto` selects bfloat16 when the GPU reports support, otherwise float16. Set it to `bf16` or `fp16` to force a mode; an unsupported forced bfloat16 setting fails startup clearly.
 
@@ -30,7 +30,7 @@ References:
 
 4. Wait for the container health check to report healthy. The first start downloads model weights and can take a long time.
 5. The API is bound to host loopback only at `127.0.0.1:8090`. It is not directly exposed to the public internet.
-6. Persist both `video-data` and `wan-model-cache`; losing `video-data` loses queued job metadata and generated files.
+6. Persist `video-data` and `wan-model-cache`; `video-data` contains the SQLite job database, source MP4s, uploaded audio assets, and assembled MP4s.
 
 ## Connect a private Cloudflare Tunnel
 
@@ -65,11 +65,29 @@ curl -X POST https://video-origin.example.com/v1/videos \
 
 Poll the returned `status_url` with the same authorization and owner headers. Download the `content_url` only after the job status becomes `succeeded`. Confirm the downloaded file is a playable MP4 before treating generation as operational.
 
+## OMNI Media Engine
+
+The same private service exposes authenticated media operations. All assets are scoped to the supplied `X-OMNI-User-ID` and private bearer token.
+
+- `POST /v1/media/assets`: upload a narration or music file as the raw request body. Supported content types: MP3, WAV, M4A, AAC, OGG and FLAC. Maximum upload size: 50 MB. Pass `X-OMNI-Asset-Name` for a display filename.
+- `POST /v1/media/inspect`: inspect an owned `video_job_id` or `audio_asset_id`. Returns container, duration, file size, video codec/dimensions/frame rate, and audio codec/sample rate/channel metadata.
+- `POST /v1/media/assemble`: assemble 1–20 owned source videos in the exact order of the `scenes` array. Each scene has a `video_job_id` and optional `duration_seconds`. Optional `audio_asset_id` adds a narration/music track. Output defaults to 1280×720 at 30 FPS; transition options are `fade`, `dissolve`, `wipeleft`, `wiperight`, `slideleft`, and `slideright`.
+- `GET /v1/media/outputs/{id}`: retrieve owner-scoped output metadata.
+- `GET /v1/media/outputs/{id}/content`: download the validated MP4.
+
+The assembler normalizes scene dimensions, frame rate, sample aspect ratio, and pixel format before sequencing. It writes to a temporary file, probes the completed MP4, verifies the video stream and duration (and requested audio stream), then atomically renames it into persistent storage. A failed render never becomes a published output.
+
+Workflow node configuration:
+- `media.inspect`: set `video_node_id` to inspect an earlier `video.generate` node, or provide `audio_asset_id`.
+- `media.assemble`: set `scene_node_ids` to the ordered earlier video node IDs. If omitted, all earlier video-generation nodes are used in workflow order. Optional fields: `audio_asset_id`, `width`, `height`, `fps`, `transition`, `transition_seconds`.
+
+The service uses the persistent Docker volume `video-data` for job records, audio assets, and assembled MP4s. These files are single-host durable storage, not replicated object storage; back up the volume. The default seven-day retention policy applies to generated videos, uploaded audio assets, and assembled outputs. R2/S3 replication and multi-host media scheduling are not yet integrated.
+
 ## Operational constraints
 
 - SQLite provides durable single-host queue metadata, not multi-host scheduling. Run exactly one service replica against this database. The queue is capped at 20 waiting jobs by default; tune `OMNI_VIDEO_MAX_QUEUED_JOBS` only after sizing disk and GPU capacity.
 - A process restart requeues jobs marked running. A job may therefore be regenerated after a crash; exactly-once GPU execution is not guaranteed.
-- Generated MP4 files and model weights are stored on persistent local volumes. Terminal job records and MP4 files are automatically cleaned after seven days by default; tune `OMNI_VIDEO_JOB_RETENTION_SECONDS` to change retention. Cleanup deletes an MP4 before its job row and retains the row if file deletion fails, so operators can retry instead of silently losing the record. R2/S3 object storage is not integrated yet.
+- Generated MP4 files, uploaded audio assets, assembled outputs, and model weights are stored on persistent local volumes. Terminal media records and files are cleaned after seven days by default; tune `OMNI_VIDEO_JOB_RETENTION_SECONDS` to change retention. Cleanup retains metadata when a file cannot be deleted. Back up the volume; R2/S3 object storage is not integrated yet.
 - The API token is a private service credential. Never expose the video port publicly or put the token in browser code. The API accepts an optional `Idempotency-Key`; keys are scoped to the owner and return the existing job for identical prompt/seed retries, preventing duplicate GPU submissions after a Worker retry. Reusing a key with a different prompt or explicit seed returns HTTP 409.
 - The existing Qwen LLM and Wan video model are separate GPU workloads. Do not schedule them concurrently on one GPU unless measured VRAM headroom supports both; a separate GPU host is recommended. The video Compose service is opt-in for this reason.
 - The Worker-to-video proxy and browser workflow integration are present in the feature branch, but the service has not yet been run against a provisioned GPU. A successful CI build or unit test does not prove real video generation. Verify on the target GPU before advertising the feature as live.
