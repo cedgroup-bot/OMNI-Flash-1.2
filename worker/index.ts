@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string }
+interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string; AI_RATE_LIMITER:RateLimit }
 interface Auth { uid:string; email:string }
 const firebaseKeys=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
@@ -17,6 +17,9 @@ async function ensureProfile(env:Env,user:Auth){
  await env.DB.prepare("INSERT INTO user_profiles(uid,email) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET email=excluded.email,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(user.uid,user.email).run();
 }
 async function handleAi(request:Request,env:Env):Promise<Response>{
+ const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+ const allowance=await env.AI_RATE_LIMITER.limit({key:ip});
+ if(!allowance.success)return json({error:"AI request limit reached. Please wait one minute and try again."},429);
  const url=env.OMNI_INFERENCE_URL?.replace(/\/+$/,"");
  const token=env.OMNI_INFERENCE_TOKEN;
  if(!url||!token)return json({error:"OMNI Core is not connected to its private model server yet. The self-hosted inference host must be deployed and connected."},503);
