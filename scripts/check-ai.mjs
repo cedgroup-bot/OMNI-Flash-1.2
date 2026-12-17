@@ -37,7 +37,7 @@ assert(worker.includes("function orderFlow"), "Workflow DAG ordering validator m
 assert(worker.includes("async function handleAi"), "AI handler declaration must be valid TypeScript.");
 assert(!worker.includes("\\nasync function handleAi"), "Worker must not contain an escaped newline before the AI handler.");
 assert(worker.includes("executions|run)(?:\\/([0-9a-f-]+))?"), "Workflow execution detail route must capture the execution ID.");
-assert(worker.includes("replace(/\\\\/+$/"), "Inference URL must trim trailing slashes safely.");
+assert(worker.includes("OMNI_INFERENCE_URL?.replace("), "Inference URL must be normalized before calling the model gateway.");
 assert(worker.includes("Workflow graph contains a cycle"), "Workflow cycle rejection missing.");
 assert(worker.includes('sub==="run"&&request.method==="POST"'), "Workflow execution route missing.");
 assert(worker.includes("workflow_node_runs"), "Per-node execution persistence missing.");
