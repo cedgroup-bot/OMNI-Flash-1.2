@@ -1,4 +1,4 @@
-import { archiveMediaOutput, getArchivedMediaResponse, getMediaArchiveStatus } from "./media-archive";
+import { archiveMediaOutput, getArchivedMediaResponse, getMediaArchiveStatus, type MediaOutputMetadata } from "./media-archive";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { processWorkflowQueue } from "./workflow-queue";
 interface Env { DB:D1Database; ASSETS:Fetcher; MEDIA_ARCHIVE?:R2Bucket; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string; OMNI_VIDEO_URL?:string; OMNI_VIDEO_TOKEN?:string; AI_RATE_LIMITER:RateLimit }
