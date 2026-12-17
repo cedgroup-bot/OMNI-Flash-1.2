@@ -32,4 +32,13 @@ assert(compose.includes("Qwen/Qwen3-4B-Instruct-2507") && compose.includes("vllm
 assert(compose.includes('127.0.0.1:8080:8080'), "Gateway must not bind to all host interfaces by default.");
 assert(!providerSdk.test(html + worker + gateway), "Retired third-party inference integration found.");
 assert(home.includes('href="/ai.html"'), "Workspace homepage must link to OMNI AI.");
+assert(worker.includes('path==="/api/flows"&&request.method==="POST"'), "Authenticated workflow creation route missing.");
+assert(worker.includes("function orderFlow"), "Workflow DAG ordering validator missing.");
+assert(worker.includes("Workflow graph contains a cycle"), "Workflow cycle rejection missing.");
+assert(worker.includes('sub==="run"&&request.method==="POST"'), "Workflow execution route missing.");
+assert(worker.includes("workflow_node_runs"), "Per-node execution persistence missing.");
+assert(worker.includes("NODE_SERVICE_UNAVAILABLE"), "Unsupported video/media nodes must fail explicitly.");
+assert(worker.includes("INFERENCE_NOT_CONFIGURED"), "Workflow must not report fake success without inference.");
+assert(worker.includes("status='succeeded'"), "Workflow success state persistence missing.");
+assert(worker.includes("status='failed'"), "Workflow failure state persistence missing.");
 console.log("OMNI Core self-hosted AI checks passed.");
