@@ -77,6 +77,8 @@ class MediaEngineTests(unittest.TestCase):
             )
             inspected = media_engine.inspect_media(output)
             self.assertTrue(result["validated"])
+            self.assertEqual(len(result["sha256"]), 64)
+            self.assertEqual(result["sha256"], __import__("hashlib").sha256(output.read_bytes()).hexdigest())
             self.assertEqual(result["scene_count"], 2)
             self.assertTrue(inspected["has_video"])
             self.assertTrue(inspected["has_audio"])
