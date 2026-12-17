@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { processWorkflowQueue } from "./workflow-queue";
-interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string; AI_RATE_LIMITER:RateLimit }
+interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string; OMNI_VIDEO_URL?:string; OMNI_VIDEO_TOKEN?:string; AI_RATE_LIMITER:RateLimit }
 interface Auth { uid:string; email:string }
 const firebaseKeys=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
@@ -63,6 +63,56 @@ async function handleAi(request:Request,env:Env):Promise<Response>{
   return json({error:"OMNI model server is unreachable. Check the self-hosted inference gateway."},502);
  }
 }
+
+async function handleVideo(request:Request,env:Env,user:Auth):Promise<Response>{
+ const base=env.OMNI_VIDEO_URL?.replace(/\\/+$/,"");
+ const token=env.OMNI_VIDEO_TOKEN;
+ if(!base||!token)return json({error:"OMNI Video is not connected to its private GPU service yet.",code:"VIDEO_NOT_CONFIGURED"},503);
+ let target:string,method=request.method,body:string|undefined;
+ const create= new URL(request.url).pathname==="/api/videos";
+ if(create){
+  const length=Number(request.headers.get("content-length")||0);
+  if(length>8192)return json({error:"Video request is too large."},413);
+  const input=await request.json().catch(()=>null) as {prompt?:unknown;seed?:unknown}|null;
+  if(!input||typeof input.prompt!=="string"||input.prompt.trim().length<8||input.prompt.length>4000)return json({error:"Prompt must contain 8–4,000 characters."},400);
+  if(input.seed!==undefined&&(!Number.isInteger(input.seed)||Number(input.seed)<0||Number(input.seed)>2147483647))return json({error:"Seed must be an integer between 0 and 2,147,483,647."},400);
+  const allowance=await env.AI_RATE_LIMITER.limit({key:"video:"+user.uid});
+  if(!allowance.success)return json({error:"Video generation limit reached. Try again in one minute."},429);
+  target=base+"/v1/videos";
+  body=JSON.stringify({prompt:input.prompt.trim(),...(input.seed===undefined?{}:{seed:input.seed})});
+ }else{
+  const match=new URL(request.url).pathname.match(/^\\/api\\/videos\\/([A-Za-z0-9_-]{16,128})(?:\\/(content))?$/);
+  if(!match)return json({error:"Not found"},404);
+  target=base+"/v1/videos/"+match[1]+(match[2]?"/content":"");
+  if(method!=="GET")return json({error:"Method not allowed"},405);
+ }
+ try{
+  const upstream=await fetch(target,{
+   method,
+   headers:{"Authorization":"Bearer "+token,"X-OMNI-User-ID":user.uid,...(body?{"Content-Type":"application/json"}:{})},
+   ...(body?{body}:{})
+  });
+  if(!upstream.ok){
+   if(upstream.status===404)return json({error:"Video job not found."},404);
+   if(upstream.status===409)return json({error:"Video is not ready yet."},409);
+   console.error("OMNI video service returned",upstream.status);
+   return json({error:upstream.status===401?"OMNI Video service credentials are invalid.":"OMNI Video service could not complete the request."},upstream.status===503?503:502);
+  }
+  if(create||!new URL(request.url).pathname.endsWith("/content")){
+   return new Response(upstream.body,{status:upstream.status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
+  }
+  return new Response(upstream.body,{status:200,headers:{
+   "Content-Type":"video/mp4",
+   "Content-Disposition":'attachment; filename="omni-video.mp4"',
+   "Cache-Control":"private, no-store",
+   "X-Content-Type-Options":"nosniff"
+  }});
+ }catch(error){
+  console.error("OMNI video request failed",error);
+  return json({error:"OMNI Video GPU service is unreachable. Check its private tunnel and GPU host."},502);
+ }
+}
+
 async function handle(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url),path=url.pathname;
  if(path==="/api/health"&&request.method==="GET")return json({status:"ok",service:"omni-flash-12",timestamp:new Date().toISOString()});
@@ -71,6 +121,8 @@ async function handle(request:Request,env:Env):Promise<Response>{
  if(!path.startsWith("/api/"))return env.ASSETS.fetch(request);
  const user=await authenticate(request,env);if(!user)return json({error:"Authentication required"},401);
  await ensureProfile(env,user);
+ if(path==="/api/videos"&&request.method==="POST")return handleVideo(request,env,user);
+ if(path.startsWith("/api/videos/"))return handleVideo(request,env,user);
 
  if(path==="/api/flows"&&request.method==="GET"){
   const rows=await env.DB.prepare("SELECT id,name,description,version,created_at,updated_at FROM workflows WHERE owner_uid=? ORDER BY updated_at DESC").bind(user.uid).all();
