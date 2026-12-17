@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 import secrets
 import sqlite3
@@ -28,6 +29,7 @@ WIDTH, HEIGHT, FRAMES, FPS = 832, 480, 81, 16
 _pipeline: WanPipeline | None = None
 _pipeline_lock = threading.Lock()
 _stop = threading.Event()
+logger = logging.getLogger("omni.video")
 
 
 class VideoRequest(BaseModel):
@@ -179,23 +181,49 @@ def worker_loop() -> None:
     while not _stop.is_set():
         if time.monotonic() >= next_cleanup:
             try:
-                cleanup_expired_jobs()
+                removed = cleanup_expired_jobs()
+                if removed:
+                    logger.info("Expired video jobs cleaned: %s", removed)
             except Exception:
                 # A cleanup failure must never stop GPU job processing.
-                pass
+                logger.exception("Video retention cleanup failed")
             next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
-        job = claim_next()
+
+        try:
+            job = claim_next()
+        except Exception:
+            # A transient SQLite failure must not permanently kill the worker.
+            logger.exception("Could not claim the next video job")
+            _stop.wait(5)
+            continue
+
         if job is None:
             _stop.wait(2)
             continue
+
         target = OUTPUT_DIR / f"{job['id']}.mp4"
         try:
             generate_video(job["prompt"], job["seed"], target, job["id"])
+        except Exception:
+            # Keep internal diagnostics in server logs; return only a stable error code.
+            logger.exception("Video generation failed for job %s", job["id"])
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("Could not remove incomplete video for job %s", job["id"])
+            try:
+                update_job(job["id"], "failed", 0, error_code="VIDEO_GENERATION_FAILED")
+            except Exception:
+                # Do not let a failed status write terminate the worker thread.
+                logger.exception("Could not persist failure state for job %s", job["id"])
+            continue
+
+        try:
             update_job(job["id"], "succeeded", 100, str(target))
         except Exception:
-            target.unlink(missing_ok=True)
-            # Do not expose model paths, stack traces, or infrastructure secrets.
-            update_job(job["id"], "failed", 0, error_code="VIDEO_GENERATION_FAILED")
+            # Preserve the completed MP4. A later recovery can reconcile the running job.
+            logger.exception("Could not persist success state for job %s", job["id"])
+            _stop.wait(5)
 
 
 def require_auth(authorization: str | None, user_id: str | None) -> str:
