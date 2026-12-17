@@ -1,33 +1,160 @@
-import { useEffect, useState } from "react";
-import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile, type User } from "firebase/auth";
-import { Activity, ArrowRight, CheckCircle2, CircleHelp, Command, FolderKanban, LayoutDashboard, LogOut, Plus, ShieldCheck, Sparkles, Users, X } from "lucide-react";
-import { auth, firebaseConfigured } from "./firebase";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { ArrowUpRight, Check, CheckCircle2, ChevronDown, Circle, Clock3, Command, Folder, FolderPlus, LayoutDashboard, ListTodo, Plus, Search, Sparkles, Target, Trash2, X, Zap } from "lucide-react";
 
-type Workspace={id:string;name:string;description:string;owner_uid:string};
-type Task={id:string;title:string;details:string;status:"open"|"in_progress"|"done"};
-const apiBase=import.meta.env.VITE_API_BASE_URL||"";
-async function api<T>(user:User,path:string,init:RequestInit={}):Promise<T>{
-  const token=await user.getIdToken();
-  const response=await fetch(apiBase+"/api"+path,{...init,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...init.headers}});
-  const body=await response.json().catch(()=>({error:"Unexpected server response"}));
-  if(!response.ok)throw new Error(body.error||"Request failed");
-  return body as T;
+type Status = "todo" | "doing" | "done";
+type Workspace = { id: string; name: string; description: string; createdAt: string };
+type Task = { id: string; workspaceId: string; title: string; status: Status; priority: "low" | "medium" | "high"; dueDate: string; createdAt: string };
+type Store = { workspaces: Workspace[]; tasks: Task[] };
+type Page = "overview" | "tasks" | "workspaces";
+const KEY = "omni-flash-local-v1";
+const initial: Store = { workspaces: [{ id: "personal", name: "My workspace", description: "A fresh space for your ideas and priorities.", createdAt: new Date().toISOString() }], tasks: [] };
+const uid = () => crypto.randomUUID();
+function readStore(): Store {
+  try { const value = localStorage.getItem(KEY); if (!value) return initial; const data = JSON.parse(value) as Store; return Array.isArray(data.workspaces) && Array.isArray(data.tasks) ? data : initial; }
+  catch { return initial; }
 }
-export default function App(){
- const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(true),[mode,setMode]=useState<"login"|"signup">("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[name,setName]=useState("");
- const [workspaces,setWorkspaces]=useState<Workspace[]>([]),[active,setActive]=useState<Workspace|null>(null),[tasks,setTasks]=useState<Task[]>([]),[taskTitle,setTaskTitle]=useState(""),[newName,setNewName]=useState(""),[newDesc,setNewDesc]=useState("");
- const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
- useEffect(()=>{if(!auth){setLoading(false);return;}return onAuthStateChanged(auth,u=>{setUser(u);setLoading(false);});},[]);
- async function load(u:User){try{const r=await api<{workspaces:Workspace[]}>(u,"/workspaces");setWorkspaces(r.workspaces);setActive(current=>current?r.workspaces.find(w=>w.id===current.id)||null:r.workspaces[0]||null);}catch(e){setError((e as Error).message);}}
- useEffect(()=>{if(user)void load(user);else{setWorkspaces([]);setActive(null);setTasks([]);}},[user]);
- useEffect(()=>{if(!user||!active){setTasks([]);return;}let alive=true;api<{tasks:Task[]}>(user,"/workspaces/"+active.id+"/tasks").then(r=>{if(alive)setTasks(r.tasks);}).catch(e=>setError((e as Error).message));return()=>{alive=false;};},[user,active?.id]);
- async function run(fn:()=>Promise<void>){setBusy(true);setError("");setNotice("");try{await fn();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- async function submitAuth(e:React.FormEvent){e.preventDefault();if(!auth)return;await run(async()=>{if(mode==="signup"){const c=await createUserWithEmailAndPassword(auth,email,password);if(name.trim())await updateProfile(c.user,{displayName:name.trim()});}else await signInWithEmailAndPassword(auth,email,password);});}
- async function createWorkspace(e:React.FormEvent){e.preventDefault();if(!user)return;await run(async()=>{const r=await api<{workspace:Workspace}>(user,"/workspaces",{method:"POST",body:JSON.stringify({name:newName,description:newDesc})});setWorkspaces(v=>[r.workspace,...v]);setActive(r.workspace);setNewName("");setNewDesc("");setNotice("Workspace created.");});}
- async function createTask(e:React.FormEvent){e.preventDefault();if(!user||!active)return;await run(async()=>{const r=await api<{task:Task}>(user,"/workspaces/"+active.id+"/tasks",{method:"POST",body:JSON.stringify({title:taskTitle})});setTasks(v=>[r.task,...v]);setTaskTitle("");});}
- async function setStatus(t:Task,status:Task["status"]){if(!user||!active)return;await run(async()=>{const r=await api<{task:Task}>(user,"/workspaces/"+active.id+"/tasks/"+t.id,{method:"PATCH",body:JSON.stringify({status})});setTasks(v=>v.map(x=>x.id===t.id?r.task:x));});}
- if(loading)return <div className="center"><div className="loader"/></div>;
- if(!firebaseConfigured)return <div className="center"><div className="auth-card"><div className="brand-mark"><Command/></div><h1>OMNI <span>FLASH</span></h1><p className="muted">Firebase web configuration is not set.</p><p>Add the VITE_FIREBASE_* values from your Firebase Web App to the deployment environment, then rebuild.</p><p className="tiny">No service-account private key belongs in this frontend.</p></div></div>;
- if(!user)return <div className="auth-layout"><div className="auth-aside"><div className="brand"><div className="brand-mark"><Command/></div> OMNI <b>FLASH</b></div><div><span className="eyebrow">YOUR WORK. IN ONE PLACE.</span><h1>Make space for<br/><em>what matters.</em></h1><p>A calm, focused workspace for your projects, plans and people.</p></div><div className="aside-foot"><ShieldCheck size={16}/> Private by design. Your account, your workspace.</div></div><div className="auth-main"><form className="auth-card" onSubmit={submitAuth}><div className="brand-mark small"><Sparkles/></div><span className="eyebrow">{mode==="login"?"WELCOME BACK":"GET STARTED"}</span><h2>{mode==="login"?"Sign in to OMNI":"Create your account"}</h2><p className="muted">Use your own account to access your workspace.</p>{mode==="signup"&&<label>Your name<input value={name} onChange={e=>setName(e.target.value)} placeholder="How should we call you?" required/></label>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters" minLength={6} autoComplete={mode==="login"?"current-password":"new-password"} required/></label>{error&&<div className="alert">{error}</div>}<button className="primary full" disabled={busy}>{busy?"Please wait…":mode==="login"?"Sign in":"Create account"} <ArrowRight size={17}/></button><p className="switch">{mode==="login"?"New to OMNI?":"Already have an account?"} <button type="button" className="text-btn" onClick={()=>{setMode(mode==="login"?"signup":"login");setError("");}}>{mode==="login"?"Create an account":"Sign in"}</button></p><p className="tiny"><ShieldCheck size={13}/> Secure sign-in powered by Firebase Authentication</p></form></div></div>;
- return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><Command/></div><span>OMNI <b>FLASH</b></span><small>1.2</small></div><div className="side-label">WORKSPACE</div><div className="nav-item active"><LayoutDashboard size={17}/> Overview</div><div className="side-label space">YOUR SPACES</div><div className="workspace-list">{workspaces.map(w=><button key={w.id} className={"workspace-link "+(active?.id===w.id?"selected":"")} onClick={()=>setActive(w)}><span className="workspace-dot"/>{w.name}</button>)}{!workspaces.length&&<p className="tiny side-empty">Your spaces will appear here.</p>}</div><div className="sidebar-bottom"><div className="user-chip"><div className="avatar">{(user.displayName||user.email||"U").slice(0,1).toUpperCase()}</div><div className="user-info"><b>{user.displayName||"Your account"}</b><span>{user.email}</span></div><button className="icon-btn" title="Sign out" onClick={()=>auth&&void signOut(auth)}><LogOut size={16}/></button></div><div className="privacy-note"><ShieldCheck size={15}/> Your data is private to your account.</div></div></aside><main className="main"><header className="topbar"><div><div className="crumb">Workspace <span>/</span> Overview</div><h2>Good to see you, {user.displayName?.split(" ")[0]||"there"}.</h2></div><div className="top-actions"><span className="status"><i/> All systems ready</span><div className="avatar">{(user.displayName||user.email||"U").slice(0,1).toUpperCase()}</div></div></header><section className="welcome"><div><span className="eyebrow">YOUR PERSONAL COMMAND CENTER</span><h1>Clear mind. <em>Clear direction.</em></h1><p>Bring your work together and make meaningful progress.</p></div><div className="welcome-icon"><Sparkles size={28}/></div></section>{error&&<div className="alert inline-alert">{error}<button onClick={()=>setError("")}><X size={15}/></button></div>}{notice&&<div className="success">{notice}</div>}<section className="stats-grid"><div className="stat-card"><div className="stat-icon"><FolderKanban/></div><span>YOUR WORKSPACES</span><strong>{workspaces.length}</strong><small>Spaces you own or joined</small></div><div className="stat-card"><div className="stat-icon"><Activity/></div><span>OPEN TASKS</span><strong>{tasks.filter(t=>t.status!=="done").length}</strong><small>{active?active.name:"Select a workspace"}</small></div><div className="stat-card"><div className="stat-icon"><Users/></div><span>ACCOUNT</span><strong className="account-state">Active</strong><small>Signed in securely</small></div></section><section className="content-grid"><div className="panel work-panel"><div className="panel-head"><div><span className="eyebrow">FOCUS AREA</span><h3>{active?.name||"Your workspace"}</h3><p>{active?.description||"Select a space or create your first workspace."}</p></div><span className="panel-icon"><FolderKanban/></span></div>{active?<><form className="task-entry" onSubmit={createTask}><input value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} placeholder="Add a task to move forward…" required/><button className="primary" disabled={busy||!taskTitle.trim()}><Plus size={16}/> Add task</button></form><div className="task-list">{tasks.length?tasks.map(t=><div className="task-row" key={t.id}><button className={"task-check "+(t.status==="done"?"checked":"")} onClick={()=>void setStatus(t,t.status==="done"?"open":"done")} aria-label="Toggle task"><CheckCircle2 size={18}/></button><span className={t.status==="done"?"completed":""}>{t.title}</span><select aria-label="Task status" value={t.status} onChange={e=>void setStatus(t,e.target.value as Task["status"])}><option value="open">Open</option><option value="in_progress">In progress</option><option value="done">Done</option></select></div>):<div className="empty"><CheckCircle2 size={25}/><b>A clean slate.</b><span>Add your first task above.</span></div>}</div></>:<div className="empty"><FolderKanban size={28}/><b>Your next chapter starts here.</b><span>Create a workspace to organize your work.</span></div>}</div><div className="panel create-panel"><div className="panel-head"><div><span className="eyebrow">GET ORGANIZED</span><h3>Create a space</h3><p>Start a project or organize an area of your life.</p></div><span className="panel-icon"><Plus/></span></div><form className="create-form" onSubmit={createWorkspace}><label>Workspace name<input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="e.g. My projects" maxLength={80} required/></label><label>Description <span className="optional">OPTIONAL</span><textarea value={newDesc} onChange={e=>setNewDesc(e.target.value)} placeholder="What is this space for?" rows={3}/></label><button className="primary full" disabled={busy||!newName.trim()}>Create workspace <ArrowRight size={16}/></button></form><div className="hint"><CircleHelp size={15}/> You own the spaces you create. Only invited members can access shared spaces.</div></div></section><footer>OMNI FLASH 1.2 <span>Built around your focus. Protected by design.</span></footer></main></div>;
+const dateLabel = (value: string) => value ? new Date(value + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "No date";
+const overdue = (task: Task) => !!task.dueDate && task.status !== "done" && task.dueDate < new Date().toISOString().slice(0, 10);
+
+export default function App() {
+  const [store, setStore] = useState<Store>(readStore);
+  const [page, setPage] = useState<Page>("overview");
+  const [activeId, setActiveId] = useState(() => readStore().workspaces[0]?.id ?? "");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | Status>("all");
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [taskOpen, setTaskOpen] = useState(false);
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [workspaceDescription, setWorkspaceDescription] = useState("");
+  const [taskTitle, setTaskTitle] = useState("");
+  const [priority, setPriority] = useState<Task["priority"]>("medium");
+  const [dueDate, setDueDate] = useState("");
+  const [toast, setToast] = useState("");
+  const [storageWarning, setStorageWarning] = useState("");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(store));
+      setStorageWarning("");
+    } catch {
+      setStorageWarning("Browser storage is unavailable or full. Export a backup before leaving this page.");
+    }
+  }, [store]);
+  useEffect(() => { if (!store.workspaces.some(w => w.id === activeId)) setActiveId(store.workspaces[0]?.id ?? ""); }, [store.workspaces, activeId]);
+  const active = store.workspaces.find(w => w.id === activeId) ?? null;
+  const activeTasks = useMemo(() => store.tasks.filter(t => t.workspaceId === activeId), [store.tasks, activeId]);
+  const visibleTasks = useMemo(() => activeTasks.filter(t => (filter === "all" || t.status === filter) && t.title.toLowerCase().includes(query.toLowerCase())).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), [activeTasks, filter, query]);
+  const openCount = store.tasks.filter(t => t.status !== "done").length;
+  const doneCount = store.tasks.filter(t => t.status === "done").length;
+  const overdueCount = store.tasks.filter(overdue).length;
+  const recent = [...store.tasks].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,5);
+
+  function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2400); }
+  function exportBackup() {
+    const payload = { format: "omni-flash-backup", version: 1, exportedAt: new Date().toISOString(), ...store };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "omni-flash-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    link.click();
+    URL.revokeObjectURL(url);
+    notify("Backup exported");
+  }
+  async function importBackup(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error("Backup file is larger than 5 MB.");
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== "object") throw new Error("Invalid backup file.");
+      const data = parsed as { format?: unknown; version?: unknown; workspaces?: unknown; tasks?: unknown };
+      if (data.format !== "omni-flash-backup" || data.version !== 1 || !Array.isArray(data.workspaces) || !Array.isArray(data.tasks)) throw new Error("This is not a supported OMNI Flash backup.");
+      const validWorkspaces = data.workspaces.every((w: any) => w && typeof w.id === "string" && typeof w.name === "string" && typeof w.description === "string" && typeof w.createdAt === "string");
+      const validTasks = data.tasks.every((t: any) => t && typeof t.id === "string" && typeof t.workspaceId === "string" && typeof t.title === "string" && ["todo", "doing", "done"].includes(t.status) && ["low", "medium", "high"].includes(t.priority) && typeof t.dueDate === "string" && typeof t.createdAt === "string");
+      const workspaces = data.workspaces as Workspace[];
+      const tasks = data.tasks as Task[];
+      if (!validWorkspaces || !validTasks || tasks.some((t) => !workspaces.some((w) => w.id === t.workspaceId))) throw new Error("Backup data failed validation.");
+      if (!window.confirm("Replace the current browser data with this backup? Export your current data first if you want to keep it.")) return;
+      const next = { workspaces, tasks };
+      localStorage.setItem(KEY, JSON.stringify(next));
+      setStore(next);
+      setActiveId(next.workspaces[0]?.id ?? "");
+      setPage("overview");
+      notify("Backup restored");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not restore this backup.");
+    } finally {
+      event.target.value = "";
+    }
+  }
+  function addWorkspace(e: FormEvent) {
+    e.preventDefault(); if (!workspaceName.trim()) return;
+    const item = { id: uid(), name: workspaceName.trim(), description: workspaceDescription.trim(), createdAt: new Date().toISOString() };
+    setStore(s => ({ ...s, workspaces: [...s.workspaces, item] })); setActiveId(item.id); setWorkspaceName(""); setWorkspaceDescription(""); setWorkspaceOpen(false); setPage("workspaces"); notify("Workspace created");
+  }
+  function addTask(e: FormEvent) {
+    e.preventDefault(); if (!taskTitle.trim() || !activeId) return;
+    const item: Task = { id: uid(), workspaceId: activeId, title: taskTitle.trim(), status: "todo", priority, dueDate, createdAt: new Date().toISOString() };
+    setStore(s => ({ ...s, tasks: [item, ...s.tasks] })); setTaskTitle(""); setPriority("medium"); setDueDate(""); setTaskOpen(false); notify("Task added");
+  }
+  function updateStatus(task: Task, status: Status) { setStore(s => ({ ...s, tasks: s.tasks.map(t => t.id === task.id ? { ...t, status } : t) })); }
+  function deleteTask(task: Task) { setStore(s => ({ ...s, tasks: s.tasks.filter(t => t.id !== task.id) })); notify("Task deleted"); }
+  function deleteWorkspace(w: Workspace) {
+    if (!window.confirm('Delete "' + w.name + '" and all its tasks? This cannot be undone.')) return;
+    setStore(s => ({ workspaces: s.workspaces.filter(x => x.id !== w.id), tasks: s.tasks.filter(t => t.workspaceId !== w.id) })); notify("Workspace deleted");
+  }
+  const heading = page === "overview" ? "Overview" : page === "tasks" ? "Tasks" : "Workspaces";
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <a className="brand" href="#" onClick={e => { e.preventDefault(); setPage("overview"); }}><span className="brand-icon"><Command size={20}/></span><span>OMNI <b>FLASH</b></span><small>1.2</small></a>
+      <div className="side-caption">MENU</div>
+      <nav className="nav-list">
+        <button className={page === "overview" ? "nav-link active" : "nav-link"} onClick={() => setPage("overview")}><LayoutDashboard size={17}/> Overview</button>
+        <button className={page === "tasks" ? "nav-link active" : "nav-link"} onClick={() => setPage("tasks")}><ListTodo size={17}/> My tasks <span className="nav-count">{openCount}</span></button>
+        <button className={page === "workspaces" ? "nav-link active" : "nav-link"} onClick={() => setPage("workspaces")}><Folder size={17}/> Workspaces</button>
+      </nav>
+      <div className="side-caption space-caption">YOUR WORKSPACES <button title="Add workspace" onClick={() => setWorkspaceOpen(true)}><Plus size={15}/></button></div>
+      <div className="workspace-nav">{store.workspaces.map(w => <button key={w.id} className={activeId === w.id ? "space-link selected" : "space-link"} onClick={() => { setActiveId(w.id); setPage("tasks"); }}><span className="space-dot"/><span>{w.name}</span></button>)}</div>
+      <div className="sidebar-bottom"><div className="local-note"><span className="local-dot"/><span><b>Private on this device</b><small>Saved in this browser only.</small></span></div><div className="sidebar-version">OMNI FLASH <span>VERSION 1.2</span></div></div>
+    </aside>
+    <main className="main-area">{storageWarning && <div role="alert" className="storage-warning">{storageWarning}</div>}
+      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> {heading}</div><div className="topbar-actions"><div className="saved-indicator"><span/> Saved locally</div><button className="button-ghost backup-button" onClick={exportBackup} title="Download a JSON backup">Export</button><label className="button-ghost backup-button import-button">Import<input type="file" accept="application/json,.json" onChange={importBackup} hidden/></label><a className="top-add" href="/studio.html"><Sparkles size={16}/> AI Video Studio</a><button className="top-add" onClick={() => setTaskOpen(true)}><Plus size={16}/> New task</button></div></header>
+      {page === "overview" && <div className="page-content">
+        <section className="hero"><div className="hero-copy"><div className="eyebrow"><Sparkles size={13}/> YOUR PERSONAL COMMAND CENTER</div><h1>Make room for<br/><em>great things.</em></h1><p>One clear place to organize your work, focus your energy, and keep moving.</p><div className="hero-actions"><button className="button-primary" onClick={() => setTaskOpen(true)}><Plus size={16}/> Add a task</button><button className="button-ghost" onClick={() => setWorkspaceOpen(true)}>Create workspace <ArrowUpRight size={15}/></button></div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-orb"><Zap size={36}/></div><div className="floating-card float-top"><span className="float-check"><Check size={12}/></span> Stay in flow</div><div className="floating-card float-bottom"><Target size={15}/> One step at a time</div></div></section>
+        <div className="section-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Your progress</h2></div><span className="muted-note">A snapshot of all your workspaces</span></div>
+        <section className="stats-grid">
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon mint"><ListTodo size={17}/></span><span className="stat-trend">ALL WORKSPACES</span></div><strong>{openCount}</strong><span className="stat-label">Tasks to do</span><div className="stat-foot"><i className="tiny-dot amber"/> Keep your momentum</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon violet"><CheckCircle2 size={17}/></span><span className="stat-trend">COMPLETED</span></div><strong>{doneCount}</strong><span className="stat-label">Tasks finished</span><div className="stat-foot"><i className="tiny-dot green"/> Every step counts</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon blue"><Folder size={17}/></span><span className="stat-trend">ORGANIZATION</span></div><strong>{store.workspaces.length}</strong><span className="stat-label">Workspaces</span><div className="stat-foot"><i className="tiny-dot blue-dot"/> Your projects, together</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon coral"><Clock3 size={17}/></span><span className="stat-trend">NEEDS ATTENTION</span></div><strong>{overdueCount}</strong><span className="stat-label">Overdue tasks</span><div className="stat-foot"><i className="tiny-dot coral-dot"/> Review your deadlines</div></article>
+        </section>
+        <section className="lower-grid"><article className="surface"><div className="panel-heading"><div><span className="eyebrow">KEEP IT MOVING</span><h3>Recent tasks</h3></div><button className="subtle-link" onClick={() => setPage("tasks")}>View all <ArrowUpRight size={14}/></button></div>
+          {recent.length ? <div className="task-list">{recent.map(t => <TaskRow key={t.id} task={t} workspace={store.workspaces.find(w => w.id === t.workspaceId)?.name ?? "Workspace"} onStatus={updateStatus} onDelete={deleteTask}/>)}</div> : <EmptyState icon={<CheckCircle2 size={25}/>} title="A fresh start." detail="Add a task and your progress will show up here." action="Create your first task" onAction={() => setTaskOpen(true)}/>}</article>
+          <article className="surface"><div className="panel-heading"><div><span className="eyebrow">STAY ORGANIZED</span><h3>Your workspaces</h3></div><button className="round-add" title="Create workspace" onClick={() => setWorkspaceOpen(true)}><Plus size={17}/></button></div>
+          {store.workspaces.length ? <div className="space-cards">{store.workspaces.slice(0,4).map(w => <button className="space-card" key={w.id} onClick={() => { setActiveId(w.id); setPage("tasks"); }}><span className="space-card-icon"><Folder size={17}/></span><span className="space-card-text"><b>{w.name}</b><small>{store.tasks.filter(t => t.workspaceId === w.id && t.status !== "done").length} active tasks</small></span><ArrowUpRight size={15}/></button>)}</div> : <EmptyState icon={<Folder size={24}/>} title="No workspaces yet" detail="Create one to organize your projects." action="Create workspace" onAction={() => setWorkspaceOpen(true)}/>}</article>
+        </section>
+      </div>}
+      {page === "tasks" && <div className="page-content"><div className="page-title-row"><div><span className="eyebrow">MAKE PROGRESS</span><h1>Tasks <em>that matter.</em></h1><p>Keep track of the next small step.</p></div><button className="button-primary" onClick={() => setTaskOpen(true)}><Plus size={16}/> New task</button></div>
+        <div className="task-toolbar"><div className="workspace-select"><Folder size={15}/><select value={activeId} onChange={e => setActiveId(e.target.value)} aria-label="Choose workspace">{store.workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select><ChevronDown size={14}/></div><div className="search-box"><Search size={15}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tasks..."/></div></div>
+        <div className="filter-row">{(["all","todo","doing","done"] as const).map(f => <button key={f} className={filter === f ? "filter-chip chosen" : "filter-chip"} onClick={() => setFilter(f)}>{f === "all" ? "All tasks" : f === "todo" ? "To do" : f === "doing" ? "In progress" : "Completed"} <span>{f === "all" ? activeTasks.length : activeTasks.filter(t => t.status === f).length}</span></button>)}</div>
+        <section className="surface task-page-panel">{active ? visibleTasks.length ? <div className="task-list">{visibleTasks.map(t => <TaskRow key={t.id} task={t} workspace={active.name} onStatus={updateStatus} onDelete={deleteTask}/>)}</div> : <EmptyState icon={<ListTodo size={25}/>} title="Nothing on your list." detail={query ? "Try a different search or filter." : "Add a task to get started."} action="Add a task" onAction={() => setTaskOpen(true)}/> : <EmptyState icon={<Folder size={25}/>} title="Create your first workspace" detail="Workspaces keep related tasks together." action="Create workspace" onAction={() => setWorkspaceOpen(true)}/>}</section>
+      </div>}
+      {page === "workspaces" && <div className="page-content"><div className="page-title-row"><div><span className="eyebrow">YOUR PROJECTS, YOUR SPACE</span><h1>All <em>workspaces.</em></h1><p>Separate your goals into clear, focused spaces.</p></div><button className="button-primary" onClick={() => setWorkspaceOpen(true)}><Plus size={16}/> New workspace</button></div>
+        <section className="workspace-grid">{store.workspaces.map(w => { const items = store.tasks.filter(t => t.workspaceId === w.id); const done = items.filter(t => t.status === "done").length; return <article className="workspace-tile" key={w.id}><div className="tile-top"><span className="space-card-icon large"><Folder size={20}/></span><button className="icon-action" title="Delete workspace" onClick={() => deleteWorkspace(w)}><Trash2 size={16}/></button></div><h3>{w.name}</h3><p>{w.description || "A space for your work and ideas."}</p><div className="progress-track"><span style={{width: items.length ? (done / items.length * 100) + "%" : "0%"}}/></div><div className="tile-meta"><span>{done} of {items.length} completed</span><button onClick={() => { setActiveId(w.id); setPage("tasks"); }}>Open workspace <ArrowUpRight size={14}/></button></div></article>; })}<button className="workspace-create-tile" onClick={() => setWorkspaceOpen(true)}><span><Plus size={22}/></span><b>Create a new workspace</b><small>Start with a clean slate</small></button></section>
+      </div>}
+      <footer className="footer"><span>OMNI FLASH 1.2</span><span>Simple tools. Clear focus. <b>Made for your momentum.</b></span></footer>
+    </main>
+    {workspaceOpen && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setWorkspaceOpen(false); }}><form className="modal" onSubmit={addWorkspace}><div className="modal-head"><div><span className="eyebrow">GET ORGANIZED</span><h2>Create a workspace</h2></div><button type="button" className="icon-action" onClick={() => setWorkspaceOpen(false)}><X size={18}/></button></div><label>Workspace name<input autoFocus value={workspaceName} onChange={e => setWorkspaceName(e.target.value)} placeholder="e.g. Personal projects" maxLength={60} required/></label><label>Description <small>OPTIONAL</small><textarea value={workspaceDescription} onChange={e => setWorkspaceDescription(e.target.value)} placeholder="What will you organize here?" rows={3} maxLength={180}/></label><div className="modal-actions"><button type="button" className="button-ghost" onClick={() => setWorkspaceOpen(false)}>Cancel</button><button className="button-primary" disabled={!workspaceName.trim()}><FolderPlus size={16}/> Create workspace</button></div></form></div>}
+    {taskOpen && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setTaskOpen(false); }}><form className="modal" onSubmit={addTask}><div className="modal-head"><div><span className="eyebrow">ONE STEP FORWARD</span><h2>Create a task</h2></div><button type="button" className="icon-action" onClick={() => setTaskOpen(false)}><X size={18}/></button></div><label>What needs to get done?<input autoFocus value={taskTitle} onChange={e => setTaskTitle(e.target.value)} placeholder="Write a clear task..." maxLength={140} required/></label><div className="form-split"><label>Priority<select value={priority} onChange={e => setPriority(e.target.value as Task["priority"])}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label>Due date<input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)}/></label></div><label>Workspace<select value={activeId} onChange={e => setActiveId(e.target.value)} required>{store.workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label><div className="modal-actions"><button type="button" className="button-ghost" onClick={() => setTaskOpen(false)}>Cancel</button><button className="button-primary" disabled={!taskTitle.trim() || !activeId}><Plus size={16}/> Add task</button></div></form></div>}
+    {toast && <div className="toast"><CheckCircle2 size={16}/>{toast}</div>}
+  </div>;
+}
+
+function TaskRow({ task, workspace, onStatus, onDelete }: { task: Task; workspace: string; onStatus: (task: Task, status: Status) => void; onDelete: (task: Task) => void }) {
+  return <div className="task-row"><button className={task.status === "done" ? "task-toggle checked" : "task-toggle"} title="Mark complete" onClick={() => onStatus(task, task.status === "done" ? "todo" : "done")}>{task.status === "done" ? <Check size={13}/> : <Circle size={17}/>}</button><div className="task-main"><b className={task.status === "done" ? "task-completed" : ""}>{task.title}</b><small>{workspace}{task.dueDate ? " · Due " + dateLabel(task.dueDate) : ""}</small></div><span className={"priority priority-" + task.priority}>{task.priority}</span><select className="status-select" value={task.status} onChange={e => onStatus(task, e.target.value as Status)} aria-label="Task status"><option value="todo">To do</option><option value="doing">In progress</option><option value="done">Done</option></select><button className="icon-action delete-task" title="Delete task" onClick={() => onDelete(task)}><Trash2 size={15}/></button></div>;
+}
+function EmptyState({ icon, title, detail, action, onAction }: { icon: ReactNode; title: string; detail: string; action: string; onAction: () => void }) {
+  return <div className="empty-state"><span className="empty-icon">{icon}</span><b>{title}</b><p>{detail}</p><button className="button-ghost" onClick={onAction}>{action} <ArrowUpRight size={14}/></button></div>;
 }
