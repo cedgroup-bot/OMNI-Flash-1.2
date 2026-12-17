@@ -26,7 +26,7 @@ function orderFlow(nodes:FlowNode[],edges:FlowEdge[]):FlowNode[]|null{
  while(ready.length){const current=ready.shift()!;ordered.push(byId.get(current)!);for(const target of next.get(current)!){degree.set(target,degree.get(target)!-1);if(degree.get(target)===0)ready.push(target);}}
  return ordered.length===nodes.length?ordered:null;
 }
-\nasync function handleAi(request:Request,env:Env):Promise<Response>{
+async function handleAi(request:Request,env:Env):Promise<Response>{
  const ip=request.headers.get("CF-Connecting-IP")||"unknown";
  const allowance=await env.AI_RATE_LIMITER.limit({key:ip});
  if(!allowance.success)return json({error:"AI request limit reached. Please wait one minute and try again."},429);
@@ -100,7 +100,7 @@ async function handle(request:Request,env:Env):Promise<Response>{
   await env.DB.prepare("INSERT INTO workflows(id,owner_uid,name,description,definition_json) VALUES(?,?,?,?,?)").bind(flowId,user.uid,body.name.trim(),body.description,serialized).run();
   return json({workflow:{id:flowId,name:body.name.trim(),description:body.description,definition:body.definition,version:1}},201);
  }
- const flowMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)(?:\/(executions|run))?$/i);
+ const flowMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)(?:\/(executions|run)(?:\/([0-9a-f-]+))?)?$/i);
  if(flowMatch){
   const flowId=flowMatch[1],sub=flowMatch[2]||null,executionId=flowMatch[3]||null;
   const flow=await env.DB.prepare("SELECT id,name,description,definition_json,version,created_at,updated_at FROM workflows WHERE id=? AND owner_uid=?").bind(flowId,user.uid).first<{id:string;name:string;description:string;definition_json:string;version:number;created_at:string;updated_at:string}>();
@@ -127,7 +127,7 @@ async function handle(request:Request,env:Env):Promise<Response>{
    if(!ordered)return json({error:"Workflow graph contains a cycle or invalid dependency."},400);
    const unsupported=ordered.find(node=>node.type!=="llm.generate");
    if(unsupported)return json({error:"This execution version supports llm.generate only. Video and media nodes require their dedicated services.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
-   const inferenceUrl=env.OMNI_INFERENCE_URL?.replace(/\\/+$/, ""),inferenceToken=env.OMNI_INFERENCE_TOKEN;
+   const inferenceUrl=env.OMNI_INFERENCE_URL?.replace(/\/+$/, ""),inferenceToken=env.OMNI_INFERENCE_TOKEN;
    if(!inferenceUrl||!inferenceToken)return json({error:"OMNI self-hosted inference is not configured. No workflow was executed.",code:"INFERENCE_NOT_CONFIGURED"},503);
    const ip=request.headers.get("CF-Connecting-IP")||user.uid;
    const allowance=await env.AI_RATE_LIMITER.limit({key:"flow:"+ip});
