@@ -168,6 +168,11 @@ async function handleMedia(request:Request,env:Env,ownerId:string):Promise<Respo
   if(!match||method!=="GET")return json({error:"Not found"},404);
   target=base+"/v1/media/outputs/"+encodeURIComponent(match[1])+(match[2]?"/content":"");
  }
+ const outputMatch=path.match(/^\/api\/media\/outputs\/([a-f0-9]{32})(?:\/(content))?$/i);
+ if(outputMatch&&outputMatch[2]){
+  const archived=await getArchivedMediaResponse(env,ownerId,outputMatch[1]);
+  if(archived)return archived;
+ }
  try{
   const upstream=await fetch(target,{method,headers,...(body===undefined?{}:{body}),signal:AbortSignal.timeout(120000)});
   if(!upstream.ok){
@@ -262,6 +267,10 @@ async function handle(request:Request,env:Env):Promise<Response>{
   if(!node||node.status!=="succeeded"||!node.output_json)return json({error:"Video output is not ready"},409);
   let output:{video_job_id?:unknown;media_output_id?:unknown};
   try{output=JSON.parse(node.output_json) as {video_job_id?:unknown;media_output_id?:unknown};}catch{return json({error:"Media output metadata is invalid"},500);}
+  if(typeof output.media_output_id==="string"){
+   const archived=await getArchivedMediaResponse(env,user.uid,output.media_output_id);
+   if(archived)return archived;
+  }
   const videoBase=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
   if(!videoBase||!env.OMNI_VIDEO_TOKEN||!videoBase.startsWith("https://"))return json({error:"Private OMNI Media service is not configured"},503);
   let mediaTarget:string;
