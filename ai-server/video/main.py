@@ -27,7 +27,7 @@ DB_PATH = Path(os.environ.get("OMNI_VIDEO_DB", "/data/jobs.sqlite"))
 OUTPUT_DIR = Path(os.environ.get("OMNI_VIDEO_OUTPUT", "/data/videos"))
 MAX_PROMPT_CHARS = 4000
 MAX_QUEUED_JOBS = int(os.environ.get("OMNI_VIDEO_MAX_QUEUED_JOBS", "20"))
-JOB_RETENTION_SECONDS = int(os.environ.get("OMNI_VIDEO_JOB_RETENTION_SECONDS", str(7 * 24 * 60 * 60)))
+JOB_RETENTION_SECONDS = int(os.environ.get("OMNI_VIDEO_JOB_RETENTION_SECONDS", str(30 * 24 * 60 * 60)))
 CLEANUP_INTERVAL_SECONDS = 60 * 60
 WIDTH, HEIGHT, FRAMES, FPS = 832, 480, 81, 16
 
