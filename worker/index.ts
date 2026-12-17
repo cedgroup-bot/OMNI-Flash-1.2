@@ -60,6 +60,48 @@ async function handle(request:Request,env:Env):Promise<Response>{
  if(!path.startsWith("/api/"))return env.ASSETS.fetch(request);
  const user=await authenticate(request,env);if(!user)return json({error:"Authentication required"},401);
  await ensureProfile(env,user);
+
+ if(path==="/api/flows"&&request.method==="GET"){
+  const rows=await env.DB.prepare("SELECT id,name,description,version,created_at,updated_at FROM workflows WHERE owner_uid=? ORDER BY updated_at DESC").bind(user.uid).all();
+  return json({workflows:rows.results});
+ }
+ if(path==="/api/flows"&&request.method==="POST"){
+  const body=await request.json().catch(()=>null) as {name?:unknown;description?:unknown;definition?:unknown}|null;
+  if(!body||typeof body.name!=="string"||!body.name.trim()||body.name.trim().length>100||typeof body.description!=="string"||body.description.length>1000||!body.definition||typeof body.definition!=="object"||Array.isArray(body.definition))return json({error:"A workflow name, description, and JSON definition are required."},400);
+  const serialized=JSON.stringify(body.definition);
+  if(serialized.length>65536)return json({error:"Workflow definition exceeds 64 KB."},413);
+  const definition=body.definition as {nodes?:unknown;edges?:unknown};
+  if(!Array.isArray(definition.nodes)||definition.nodes.length<1||definition.nodes.length>40||!Array.isArray(definition.edges)||definition.edges.length>80)return json({error:"A workflow needs 1–40 nodes and no more than 80 edges."},400);
+  const allowed=new Set(["llm.generate","video.generate","media.inspect","media.assemble","output.publish"]),nodeIds=new Set<string>();
+  for(const node of definition.nodes){
+   if(!node||typeof node!=="object")return json({error:"Invalid workflow node."},400);
+   const n=node as {id?:unknown;type?:unknown;config?:unknown};
+   if(typeof n.id!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(n.id)||nodeIds.has(n.id)||typeof n.type!=="string"||!allowed.has(n.type))return json({error:"Workflow nodes need unique IDs and an allowed node type."},400);
+   if(n.config!==undefined&&(!n.config||typeof n.config!=="object"||Array.isArray(n.config)))return json({error:"Node config must be a JSON object."},400);
+   nodeIds.add(n.id);
+  }
+  for(const edge of definition.edges){
+   if(!edge||typeof edge!=="object")return json({error:"Invalid workflow edge."},400);
+   const e=edge as {from?:unknown;to?:unknown};
+   if(typeof e.from!=="string"||typeof e.to!=="string"||!nodeIds.has(e.from)||!nodeIds.has(e.to)||e.from===e.to)return json({error:"Workflow edges must connect two different existing nodes."},400);
+  }
+  const flowId=id();
+  await env.DB.prepare("INSERT INTO workflows(id,owner_uid,name,description,definition_json) VALUES(?,?,?,?,?)").bind(flowId,user.uid,body.name.trim(),body.description,serialized).run();
+  return json({workflow:{id:flowId,name:body.name.trim(),description:body.description,definition:body.definition,version:1}},201);
+ }
+ const flowMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)(?:\/(executions|run))?$/i);
+ if(flowMatch){
+  const flowId=flowMatch[1],sub=flowMatch[2]||null;
+  const flow=await env.DB.prepare("SELECT id,name,description,definition_json,version,created_at,updated_at FROM workflows WHERE id=? AND owner_uid=?").bind(flowId,user.uid).first<{id:string;name:string;description:string;definition_json:string;version:number;created_at:string;updated_at:string}>();
+  if(!flow)return json({error:"Workflow not found"},404);
+  if(!sub&&request.method==="GET")return json({workflow:{id:flow.id,name:flow.name,description:flow.description,definition:JSON.parse(flow.definition_json),version:flow.version,created_at:flow.created_at,updated_at:flow.updated_at}});
+  if(!sub&&request.method==="DELETE"){await env.DB.prepare("DELETE FROM workflows WHERE id=? AND owner_uid=?").bind(flowId,user.uid).run();return json({deleted:true});}
+  if(sub==="executions"&&request.method==="GET"){
+   const rows=await env.DB.prepare("SELECT id,status,error_code,error_message,started_at,finished_at,created_at FROM workflow_executions WHERE workflow_id=? AND owner_uid=? ORDER BY created_at DESC LIMIT 50").bind(flowId,user.uid).all();
+   return json({executions:rows.results});
+  }
+  if(sub==="run"&&request.method==="POST")return json({error:"Workflow executor is not deployed yet. The workflow is saved, but no nodes have been run.",code:"WORKFLOW_EXECUTOR_UNAVAILABLE"},503);
+ }
  if(path==="/api/workspaces"&&request.method==="GET"){
   const rows=await env.DB.prepare("SELECT w.id,w.name,w.description,w.owner_uid FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_uid=? ORDER BY w.created_at DESC").bind(user.uid).all();
   return json({workspaces:rows.results});
