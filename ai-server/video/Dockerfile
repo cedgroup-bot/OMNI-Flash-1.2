@@ -12,6 +12,6 @@ WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN python3 -m pip install --no-cache-dir --upgrade pip && \
     python3 -m pip install --no-cache-dir -r requirements.txt
-COPY main.py ./main.py
+COPY main.py media_engine.py ./
 EXPOSE 8090
 CMD ["python3", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8090"]
