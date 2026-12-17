@@ -2,131 +2,122 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#090d16">
-<meta name="description" content="Gemini Omni 1.2 Flash video generation studio">
-<title>Gemini Omni 1.2 Flash — Video Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0f17">
+<meta name="description" content="Generate real AI videos with Puter.js.">
+<title>OMNI Flash 1.2 — AI Video Studio</title>
+<script src="https://js.puter.com/v2/"></script>
 <style>
-:root{color-scheme:dark;--bg:#090d16;--panel:#111827;--panel2:#172235;--line:#2b3850;--text:#eef3ff;--muted:#9aa9bf;--accent:#9b8cff;--cyan:#55dce0;--red:#ff7187;--green:#63ddb0}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% -15%,#30295c 0,transparent 45%),var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
-.app{max-width:1480px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 20px;border-bottom:1px solid var(--line);margin-bottom:20px}.brand{display:flex;align-items:center;gap:12px}.logo{width:43px;height:43px;border-radius:14px;background:linear-gradient(135deg,#9886ff,#4bd3dc);display:grid;place-items:center;color:#09111b;font-size:21px;font-weight:900}.brand h1{font-size:17px;margin:0}.muted{color:var(--muted);font-size:12px}.top-actions{display:flex;gap:8px;align-items:center}.layout{display:grid;grid-template-columns:minmax(0,1fr) 285px;gap:17px}.panel{background:linear-gradient(180deg,#151e2e,#101725);border:1px solid var(--line);border-radius:17px;padding:17px;margin-bottom:16px;min-width:0}.head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px}.head h2{font-size:14px;margin:0}.badge{background:#282d4b;color:#d1cbff;padding:4px 9px;border-radius:20px;font-size:11px;white-space:nowrap}label{display:block;font-size:12px;color:#c0cce0;margin:0 0 7px}textarea,input,select{width:100%;border:1px solid var(--line);background:#0b1220;color:var(--text);border-radius:10px;padding:11px;outline:none}textarea{min-height:120px;resize:vertical}textarea:focus,input:focus,select:focus{border-color:var(--accent)}input[type=range]{padding:0;accent-color:var(--accent)}input[type=file]{display:none}.field{margin-bottom:13px}.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.row{display:flex;gap:10px;align-items:end}.row>*{flex:1;min-width:0}.btn{border:1px solid var(--line);background:#202b40;color:var(--text);padding:9px 13px;border-radius:10px;font-size:12px;font-weight:650}.btn:hover{border-color:var(--accent)}.primary{border:0;background:linear-gradient(110deg,#7968f6,#409fdf);color:white}.danger{color:#ff9eac}.segments{display:flex;gap:6px}.segments button{flex:1}.segments button.active{background:#39345e;border-color:var(--accent)}.tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}.tag{background:#222b42;border:1px solid #384461;color:#d0ccff;padding:6px 10px;border-radius:20px;font-size:11px}.tag:hover{border-color:var(--accent)}.uploads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.slot{position:relative;min-height:100px;border:1px dashed #495775;border-radius:12px;background:#0c1321;display:grid;place-items:center;overflow:hidden;text-align:center;padding:8px;cursor:pointer}.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.slot span{z-index:1;color:#aab7ce;font-size:11px}.slot.has img{opacity:1}.remove{position:absolute;right:5px;top:5px;z-index:3;border:0;border-radius:50%;width:25px;height:25px;background:#101827;color:white}.frames{display:grid;grid-template-columns:1fr 1fr;gap:10px}.frame{min-height:130px}.output{min-height:220px;background:#080c14;border:1px solid var(--line);border-radius:13px;display:grid;place-items:center;overflow:hidden}.output video{width:100%;max-height:560px;background:#000}.empty{padding:30px;text-align:center;color:var(--muted)}.status{padding:12px;border-radius:10px;background:#0b1220;color:#c0cbe0;margin-top:12px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}.status.error{color:#ff9eac;border:1px solid #633343}.status.ok{color:#7ce7bc;border:1px solid #285943}.progress{height:5px;background:#29334a;border-radius:10px;overflow:hidden;margin-top:10px}.progress i{display:block;height:100%;width:30%;background:linear-gradient(90deg,var(--accent),var(--cyan));animation:slide 1.3s ease-in-out infinite alternate}@keyframes slide{to{transform:translateX(220%)}}.actions{display:flex;gap:8px;margin-top:10px}.actions>*{flex:1}.history{padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#0b1220;cursor:pointer}.history.active{border-color:var(--accent);background:#211e3b}.history b{display:block;font-size:12px}.history small{font-size:11px;color:var(--muted)}.hidden{display:none!important}.modal{position:fixed;inset:0;background:#000b;z-index:10;display:none;place-items:center;padding:15px}.modal.show{display:grid}.dialog{width:min(480px,100%);padding:20px;background:#151e2e;border:1px solid var(--line);border-radius:16px}.dialog h2{margin:0 0 15px;font-size:16px}.keyrow{display:flex;gap:7px}.keyrow input{min-width:0;flex:1}.footnote{font-size:11px;color:var(--muted);margin-top:9px}footer{text-align:center;color:#718099;font-size:11px;padding:15px 0 25px}
-@media(max-width:850px){.layout{grid-template-columns:1fr}.sidebar{order:2}}@media(max-width:560px){.app{padding:11px}.panel{padding:13px}.grid4{grid-template-columns:1fr 1fr}.uploads{grid-template-columns:repeat(2,minmax(0,1fr))}.top .badge{display:none}.brand h1{font-size:14px}.row{flex-direction:column;align-items:stretch}}
+:root{color-scheme:dark;--bg:#0b0f17;--card:#131a26;--border:#243044;--text:#e8eef7;--muted:#93a3bd;--accent:#4f8cff;--danger:#ff7187;--success:#63ddb0}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 75% -15%,#1d3156 0,transparent 42%),var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:22px 14px}
+button,textarea,select{font:inherit}.app{width:100%;max-width:900px;margin:auto;display:grid;gap:16px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:5px 2px 13px;border-bottom:1px solid var(--border)}.brand{display:flex;align-items:center;gap:11px}.logo{width:39px;height:39px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#8cb6ff,#6c83e8);color:#09111d;font-weight:900;font-size:18px}.brand h1{font-size:16px;margin:0}.muted{color:var(--muted);font-size:11px}.badge{font-size:11px;padding:5px 10px;border:1px solid #4f8cff55;border-radius:30px;background:#4f8cff1c;color:#a9c8ff}
+.card{background:linear-gradient(160deg,#151e2c,#111824);border:1px solid var(--border);border-radius:14px;padding:17px;display:grid;gap:14px;min-width:0}.head{display:flex;align-items:center;justify-content:space-between;gap:10px}.head h2{font-size:14px;margin:0}.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:7px}.field textarea,.field select{width:100%;background:#0d131d;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:11px 12px;outline:none}.field textarea{min-height:115px;resize:vertical;line-height:1.5}.field textarea:focus,.field select:focus{border-color:var(--accent)}.field select:disabled{opacity:.65}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.actions{display:flex;gap:9px;flex-wrap:wrap}.btn{border:1px solid var(--border);border-radius:9px;padding:10px 15px;background:#1d2738;color:var(--text);font-weight:650;font-size:12px;cursor:pointer}.btn.primary{flex:1;background:var(--accent);border-color:var(--accent);color:white}.btn:disabled{opacity:.5;cursor:not-allowed}.status{font-size:12px;color:var(--muted);min-height:19px;overflow-wrap:anywhere}.status.error{color:var(--danger)}.status.ok{color:var(--success)}.player{display:none;gap:12px}.player.show{display:grid}.video-box{min-height:180px;background:#05080d;border:1px solid var(--border);border-radius:10px;overflow:hidden}.video-box video{display:block;width:100%;max-height:560px;background:#000}.hint{font-size:10px;color:var(--muted);line-height:1.5}.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#65758d;font-size:10px;padding:2px 3px 10px}
+@media(max-width:600px){body{padding:14px 10px}.card{padding:13px}.grid{grid-template-columns:1fr}.top{align-items:flex-start}.actions .btn{flex:1}}
 </style>
 </head>
 <body>
 <div class="app">
-<header class="top"><div class="brand"><div class="logo">O</div><div><h1>Gemini Omni 1.2 Flash</h1><div class="muted">VIDEO GENERATION STUDIO · SINGLE FILE</div></div></div><div class="top-actions"><span class="badge">No account · Secure server keys</span><button class="btn" id="settingsOpen">⚙ Settings</button></div></header>
-<div class="layout"><main>
-<section class="panel"><div class="head"><h2>00 · Free text AI assistant</h2><span class="badge">OpenRouter · free models</span></div>
-<div class="field"><label for="assistantTask">What should the assistant do?</label><select id="assistantTask"><option value="improve">Improve my video prompt</option><option value="storyboard">Create a shot-by-shot storyboard</option><option value="ideas">Generate creative video concepts</option><option value="sound">Write a sound and dialogue plan</option></select></div>
-<div class="field"><label for="assistantNotes">Extra direction (optional)</label><textarea id="assistantNotes" style="min-height:65px" placeholder="Style, audience, character details, mood, constraints..."></textarea></div>
-<div class="row"><button class="btn primary" id="assistantRun">✦ Run free text assistant</button><button class="btn" id="assistantUse" disabled>Use result as video prompt</button></div>
-<div class="status" id="assistantStatus">Uses OpenRouter's free-model router. Add an OpenRouter key in Settings. This does not generate video.</div>
-<div class="field" style="margin-top:12px"><label for="assistantResult">Assistant result</label><textarea id="assistantResult" style="min-height:150px" placeholder="Your result will appear here..." readonly></textarea></div>
-<div class="footnote">Free model availability and rate limits are controlled by OpenRouter. The free router may select different models over time. Video generation remains on Gemini Omni.</div>
-</section>
-<section class="panel"><div class="head"><h2>01 · Prompt and generation</h2><span class="badge">gemini-omni-1.2-flash</span></div>
-<div class="field"><label for="prompt">Describe your video</label><textarea id="prompt" placeholder="Describe the subject, action, camera, lighting, environment, visual style and audio..."></textarea>
-<div class="tags">
-<button class="tag" data-tag="FPV flythrough, immersive first-person camera movement">FPV flythrough</button><button class="tag" data-tag="Smooth cinematic 360-degree orbit around the subject">Orbit</button><button class="tag" data-tag="Dynamic tracking shot following the subject">Tracking shot</button><button class="tag" data-tag="Slow cinematic dolly-in, shallow depth of field">Dolly-in</button><button class="tag" data-tag="Native synchronized audio, realistic environmental sound effects">Native audio</button><button class="tag" data-tag="Natural dialogue with accurate lip synchronization and expressive facial movement">Lip-sync</button><button class="tag" data-tag="Wide cinematic establishing shot with a slow crane movement">Crane shot</button>
-</div></div>
-<div class="grid4">
-<div class="field"><label for="duration">Duration <b id="durationText">8s</b></label><input id="duration" type="range" min="3" max="15" value="8" step="1"></div>
-<div class="field"><label>Aspect ratio</label><div class="segments"><button class="btn active" data-ratio="9:16">9:16</button><button class="btn" data-ratio="16:9">16:9</button></div></div>
-<div class="field"><label for="resolution">Draft resolution</label><select id="resolution"><option>360p</option><option>720p</option></select></div>
-<div class="field"><label for="delivery">Delivery</label><select id="delivery"><option value="inline">Inline video</option><option value="uri">Cloud Storage URI</option></select></div>
+<header class="top"><div class="brand"><div class="logo">O</div><div><h1>OMNI Flash · AI Video Studio</h1><div class="muted">Real video generation powered by Puter.js</div></div></div><span class="badge">Live generation · No developer key</span></header>
+<section class="card">
+<div class="head"><h2>01 · Describe your video</h2><span class="muted">Text to video</span></div>
+<div class="field"><label for="prompt">Video prompt</label><textarea id="prompt" maxlength="4000" placeholder="Describe the subject, movement, camera work, lighting, atmosphere and visual style…"></textarea></div>
+<div class="grid">
+<div class="field"><label for="model">Video model</label><select id="model"><option value="wan-ai/wan2.7-t2v">Wan 2.7 · Recommended</option><option value="vidu/vidu-q3-turbo">Vidu Q3 Turbo</option><option value="vidu/vidu-q3">Vidu Q3</option><option value="vidu/vidu-q1">Vidu Q1</option></select></div>
+<div class="field"><label for="duration">Duration</label><select id="duration"><option value="5" selected>5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option></select></div>
+<div class="field"><label for="ratio">Aspect ratio</label><select id="ratio"><option value="9:16" selected>9:16 · Vertical</option><option value="16:9">16:9 · Landscape</option></select></div>
 </div>
-<div class="field hidden" id="gcsWrap"><label for="gcs">Output bucket URI</label><input id="gcs" placeholder="gs://your-bucket/video-output/"><div class="footnote">URI delivery requires a writable Google Cloud Storage bucket. A gs:// URI is not a browser playback URL.</div></div>
+<p id="modelNote" class="hint">Wan 2.7 supports 2–15 seconds and 720P/1080P output. OMNI currently requests 720P.</p>
+<div class="actions"><button id="generateBtn" class="btn primary">Generate real video</button><button id="clearBtn" class="btn">Clear</button></div>
+<div id="status" class="status" role="status" aria-live="polite">Ready. Sign in to your Puter account when prompted. Real generation may use your AI credits.</div>
 </section>
-<section class="panel"><div class="head"><h2>02 · Reference images</h2><span class="badge" id="refCount">0 / 6</span></div><div class="footnote" style="margin:0 0 10px">Up to six local reference slots. Reference images guide subject and style consistency. Current model capabilities may impose stricter limits for particular tasks.</div><div class="uploads" id="referenceSlots"></div></section>
-<section class="panel"><div class="head"><h2>03 · Start and end frames</h2><span class="badge">Interpolation</span></div><div class="frames"><div><label>Start frame</label><label class="slot frame" id="startSlot" for="startFile"><span>＋ Upload start frame</span></label><input type="file" id="startFile" accept="image/png,image/jpeg,image/webp"></div><div><label>End frame</label><label class="slot frame" id="endSlot" for="endFile"><span>＋ Upload end frame</span></label><input type="file" id="endFile" accept="image/png,image/jpeg,image/webp"></div></div><div class="footnote" id="frameHint">When both are selected, duration is automatically capped at 10 seconds.</div></section>
-<section class="panel"><div class="head"><h2>04 · Run generation</h2><span class="badge">24 FPS target</span></div><div class="row"><button class="btn primary" id="generate">✦ Generate video</button><button class="btn" id="newSession">＋ New session</button></div><div class="status" id="status">Ready. Add a prompt, then generate your video.</div><div class="progress hidden" id="progress"><i></i></div><div class="footnote" id="elapsed"></div></section>
-<section class="panel"><div class="head"><h2>05 · Video output</h2><span class="badge" id="clipBadge">No clip</span></div><div class="output" id="output"><div class="empty">Your generated video will appear here.</div></div><div class="actions"><button class="btn" id="download" disabled>↓ Download MP4</button><button class="btn" id="extend" disabled>＋ Extend (+5s)</button></div><div class="footnote" id="clipInfo"></div></section>
-<section class="panel"><div class="head"><h2>06 · Multi-turn editing</h2><span class="badge">Previous interaction</span></div><div class="field"><label for="editPrompt">Follow-up edit instruction</label><textarea id="editPrompt" style="min-height:80px" placeholder="Change lighting to sunset, add rain, preserve the same character..."></textarea></div><button class="btn primary" id="edit" disabled>Apply edit to current clip</button><div class="footnote">Continues the stored interaction using previous_interaction_id. Google retains stored interactions for a limited period.</div></section>
-<section class="panel"><div class="head"><h2>07 · Upscale current video</h2><span class="badge">Standalone upscale</span></div><div class="row"><div class="field"><label for="upscaleTarget">Target resolution</label><select id="upscaleTarget" disabled></select></div><div class="field"><label>&nbsp;</label><button class="btn primary" id="upscale" disabled>⇧ Upscale</button></div></div><div class="footnote">Valid paths: 360p → 720p / 1080p; 720p → 1080p / 4K.</div></section>
-</main>
-<aside class="sidebar"><section class="panel"><div class="head"><h2>Session history</h2><span class="badge" id="historyCount">0</span></div><div id="historyList"><div class="footnote">No clips generated yet.</div></div><button class="btn" id="clearHistory" style="width:100%">Clear session history</button></section>
-<section class="panel"><h2 style="font-size:14px;margin:0 0 12px">Studio details</h2><div class="footnote"><p><b>Model</b><br>gemini-omni-1.2-flash</p><p><b>API</b><br>Gemini Interactions API · v1beta</p><p><b>Duration</b><br>3–15s · first/last frames 3–10s</p><p><b>Video</b><br>MP4 with synchronized generated audio when returned by model</p><p><b>History</b><br>Current browser session only</p><p><b>Security</b><br>API key stored locally in this browser. Do not publish it.</p></div></section></aside></div>
-<footer>Gemini Omni 1.2 Flash Web Studio · HTML, CSS and vanilla JavaScript</footer>
+<section id="playerWrap" class="card player">
+<div class="head"><h2>02 · Generated video</h2><span class="muted">Real output</span></div>
+<div id="videoContainer" class="video-box"></div>
+<div class="actions"><button id="downloadBtn" class="btn" disabled>Download video</button></div>
+<p class="hint">Each visitor generates using their own Puter account. Usage is subject to Puter's current model availability, credit balance, pricing and limits. Generation can take several minutes. Provider video URLs may be temporary.</p>
+</section>
+<footer class="foot"><span>OMNI FLASH 1.2</span><span>Live provider requests · No sample-video mode</span></footer>
 </div>
-<div class="modal" id="settings"><div class="dialog"><div class="head"><h2>Secure API connection</h2><button class="btn" id="settingsClose">✕</button></div><p>Gemini and OpenRouter credentials are managed as encrypted Cloudflare Pages secrets. They are never stored in this browser or included in page JavaScript.</p><p class="footnote">If a request fails, verify that GEMINI_API_KEY and OPENROUTER_API_KEY are configured for the deployment environment.</p></div></div>
 <script>
 "use strict";
-const GOOGLE_CLOUD_PROJECT="384007976545";
-const API="/api/gemini";
-const MODEL="gemini-omni-1.2-flash";
 const $=id=>document.getElementById(id);
-let assistantOutput="",ratio="9:16",refs=Array(6).fill(null),start=null,end=null,clips=[],current=null,busy=false,tick=null,started=0;
-function status(msg,type=""){const el=$("status");el.textContent=msg;el.className="status "+type}
-function setBusy(v){busy=v;["generate","edit","upscale","extend"].forEach(id=>$(id).disabled=v||((id==="edit"||id==="upscale"||id==="extend")&&!current));$("progress").classList.toggle("hidden",!v);if(v){started=Date.now();$("elapsed").textContent="Elapsed 0s";clearInterval(tick);tick=setInterval(()=>$("elapsed").textContent="Elapsed "+Math.floor((Date.now()-started)/1000)+"s",1000)}else clearInterval(tick);syncActions()}
-function syncActions(){ $("edit").disabled=busy||!current?.id;$("extend").disabled=busy||!current?.id||current.duration>=30;updateUpscale()}
-function updateUpscale(){const s=$("upscaleTarget");s.innerHTML="";const paths=current?.resolution==="360p"?["720p","1080p"]:current?.resolution==="720p"?["1080p","4k"]:[];paths.forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;s.append(o)});s.disabled=busy||!paths.length;$("upscale").disabled=busy||!paths.length}
-function updateDuration(){const both=!!start&&!!end;$("duration").max=both?10:15;if(both&&+$("duration").value>10)$("duration").value=10;$("durationText").textContent=$("duration").value+"s";$("frameHint").textContent=both?"Both frames selected. Duration capped at 10 seconds.":"When both frames are selected, duration is capped at 10 seconds."}
-$("duration").addEventListener("input",updateDuration);
-$("delivery").addEventListener("change",()=>$("gcsWrap").classList.toggle("hidden",$("delivery").value!=="uri"));
-document.querySelectorAll("[data-ratio]").forEach(b=>b.onclick=()=>{ratio=b.dataset.ratio;document.querySelectorAll("[data-ratio]").forEach(x=>x.classList.toggle("active",x===b))});
-document.querySelectorAll("[data-tag]").forEach(b=>b.onclick=()=>{$("prompt").value+=($("prompt").value.trim()?", ":"")+b.dataset.tag;$("prompt").focus()});
-function imageData(file,cb){if(!file.type.startsWith("image/"))return status("Select an image file.","error");if(file.size>10*1024*1024)return status("Each image must be 10 MB or smaller.","error");const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const scale=Math.min(1,2048/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);c.getContext("2d").drawImage(im,0,0,c.width,c.height);const mime=file.type==="image/png"?"image/png":"image/jpeg",url=c.toDataURL(mime,mime==="image/jpeg"?.88:undefined);cb({data:url.split(",")[1],mime_type:mime,url,name:file.name})};im.onerror=()=>status("Unable to decode image.","error");im.src=r.result};r.readAsDataURL(file)}
-function renderRefs(){const host=$("referenceSlots");host.innerHTML="";refs.forEach((v,i)=>{const box=document.createElement("div");box.className="slot"+(v?" has":"");if(v){const im=document.createElement("img");im.src=v.url;box.append(im);const rm=document.createElement("button");rm.className="remove";rm.textContent="×";rm.onclick=e=>{e.preventDefault();refs[i]=null;renderRefs()};box.append(rm)}else{const sp=document.createElement("span");sp.textContent="＋ Reference "+(i+1);box.append(sp);box.onclick=()=>{const f=document.createElement("input");f.type="file";f.accept="image/png,image/jpeg,image/webp";f.onchange=()=>f.files[0]&&imageData(f.files[0],v=>{refs[i]=v;renderRefs()});f.click()}}host.append(box)});$("refCount").textContent=refs.filter(Boolean).length+" / 6"}
-function setFrame(slotId,fileId,which){$(fileId).onchange=()=>{const f=$(fileId).files[0];if(!f)return;imageData(f,v=>{if(which==="start")start=v;else end=v;const slot=$(slotId);slot.innerHTML="";slot.classList.add("has");const im=document.createElement("img");im.src=v.url;slot.append(im);const rm=document.createElement("button");rm.className="remove";rm.textContent="×";rm.onclick=e=>{e.preventDefault();e.stopPropagation();if(which==="start")start=null;else end=null;slot.innerHTML="<span>＋ Upload "+which+" frame</span>";slot.classList.remove("has");$(fileId).value="";updateDuration()};slot.append(rm);updateDuration()})}}
-setFrame("startSlot","startFile","start");setFrame("endSlot","endFile","end");renderRefs();
-function apiError(code,data,headers){
-const err=data?.error||data;
-const message=err?.message||data?.message||JSON.stringify(data);
-const status=String(err?.status||"").toUpperCase();
-const details=Array.isArray(err?.details)?err.details.map(x=>[x?.reason,x?.domain,x?.metadata?.quota_limit,x?.metadata?.quota_metric,x?.metadata?.consumer].filter(Boolean).join(" · ")).filter(Boolean):[];
-const retryAfter=headers?.get?.("retry-after");
-const extra=[status&&"Status: "+status,details.length&&"Details: "+details.join("; "),retryAfter&&"Retry after: "+retryAfter+" seconds"].filter(Boolean).join("\\n");
-if(code===400)return "Invalid request or unsupported input. Check the request fields, image count, task, duration and resolution. Google: "+message+(extra?"\\n"+extra:"");
-if(code===401)return "Authentication failed. Verify that this is a supported, project-bound Google Cloud API key or valid Google Cloud credentials. "+message+(extra?"\\n"+extra:"");
-if(code===403)return "Google denied this request. Check that the Gemini/Vertex AI API is enabled and the key's project has the required Agent Platform User permission and model access. "+message+(extra?"\\n"+extra:"");
-if(code===402||/billing|prepay|paid tier/i.test(message))return "Billing or an eligible service tier is required for this request. Check the Google Cloud project billing and model eligibility. "+message+(extra?"\\n"+extra:"");
-if(code===404)return "Model, endpoint or interaction not found. Verify the project, location, model availability and interaction ID. "+message+(extra?"\\n"+extra:"");
-if(code===429)return "Google returned HTTP 429. This may be a quota exhaustion or temporary capacity/rate limit. Do not repeatedly retry immediately. Check the exact quota and model usage in Google Cloud Console; wait for the retry interval if supplied. "+message+(extra?"\\n"+extra:"");
-if(code>=500)return "Google API service error. Retry later. "+message+(extra?"\\n"+extra:"");
-return message+(extra?"\\n"+extra:"")
+const promptEl=$("prompt"),modelEl=$("model"),durationEl=$("duration"),ratioEl=$("ratio"),modelNote=$("modelNote");
+const generateBtn=$("generateBtn"),clearBtn=$("clearBtn"),statusEl=$("status"),playerWrap=$("playerWrap"),videoContainer=$("videoContainer"),downloadBtn=$("downloadBtn");
+let currentVideoSrc="",timerId=null,startedAt=0;
+function setStatus(message,type=""){statusEl.textContent=message;statusEl.className="status"+(type?" "+type:"")}
+function stopTimer(){if(timerId!==null){clearInterval(timerId);timerId=null}}
+function startTimer(){startedAt=Date.now();stopTimer();timerId=setInterval(()=>setStatus("Real generation in progress… "+Math.floor((Date.now()-startedAt)/1000)+"s elapsed. Keep this page open."),1000)}
+function clearOutput(){videoContainer.replaceChildren();currentVideoSrc="";playerWrap.classList.remove("show");downloadBtn.disabled=true}
+function updateModelControls(){
+ const model=modelEl.value;
+ if(model==="wan-ai/wan2.7-t2v"){
+  durationEl.disabled=false;durationEl.innerHTML='<option value="5">5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option>';
+  ratioEl.disabled=false;modelNote.textContent="Wan 2.7 supports 2–15 seconds and 720P/1080P output. OMNI requests 720P in your selected orientation.";
+ }else if(model==="vidu/vidu-q1"){
+  durationEl.innerHTML='<option value="5">5 seconds · Fixed by model</option>';durationEl.disabled=true;
+  ratioEl.disabled=false;modelNote.textContent="Vidu Q1 renders a fixed 5-second clip. Output size is selected from its supported 1920×1080 or 1080×1920 formats.";
+ }else{
+  durationEl.innerHTML='<option value="default">Provider default</option>';durationEl.disabled=true;
+  ratioEl.disabled=true;modelNote.textContent="Vidu Q3 models use provider-default duration and output size in Puter's published options. Orientation is included as a prompt instruction, not guaranteed as a hard output setting.";
+ }
 }
-async function request(url,body){let res;try{res=await fetch(url,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})})}catch(e){throw Error("Network or connection failure. Check internet access and retry.")}const raw=await res.text();let data;try{data=raw?JSON.parse(raw):{}}catch{data={message:raw}}if(!res.ok)throw Error(apiError(res.status,data,res.headers));return data}
-function videoFrom(data){for(const step of data.steps||[]){if(step.type==="model_output")for(const c of step.content||[])if(c.type==="video"&&(c.data||c.uri))return c}if(data.output_video?.data||data.output_video?.uri)return data.output_video;return null}
-function validate(){if(!$("prompt").value.trim()){status("Enter a prompt first.","error");return false}if($("delivery").value==="uri"&&!/^gs:\/\//.test($("gcs").value.trim())){status("URI delivery needs a gs:// output bucket path.","error");return false}return true}
-function inputFor(prompt,withRefs=true){const input=[{type:"text",text:prompt}];if(start)input.push({type:"image",data:start.data,mime_type:start.mime_type});if(end)input.push({type:"image",data:end.data,mime_type:end.mime_type});if(!start&&!end&&withRefs)refs.filter(Boolean).forEach(v=>input.push({type:"image",data:v.data,mime_type:v.mime_type}));return input}
-function format(duration,resolution){const f={type:"video",aspect_ratio:ratio,resolution,delivery:$("delivery").value};if(duration)f.duration=duration+"s";if(f.delivery==="uri")f.gcs_uri=$("gcs").value.trim();return [f]}
-async function create({prompt,task,duration,resolution,previousId=null,withRefs=true}){const body={model:MODEL,background:true,store:true,stream:false,input:previousId?(task==="upscale"?undefined:prompt):inputFor(prompt,withRefs),response_format:format(duration,resolution),generation_config:{video_config:{task}}};if(task)body.generation_config={video_config:{task}};else delete body.generation_config;if(previousId)body.previous_interaction_id=previousId;let result=await request(API,body);const id=result.id||result.interaction_id;if(!id)throw Error("The API accepted no usable interaction ID.");status("Generation submitted. Waiting for result…\nInteraction: "+id);for(let i=0;result.status!=="completed"&&i<180;i++){if(["failed","cancelled"].includes(result.status)){const detail=result.errors?.map(e=>e.message||e.code).filter(Boolean).join("; ")||result.error?.message||"No detailed error was returned.";throw Error("The interaction "+result.status+": "+detail)}await new Promise(r=>setTimeout(r,5000));result=await request(API+"?id="+encodeURIComponent(id));status("Generating…\nStatus: "+(result.status||"processing")+" · "+Math.floor((Date.now()-started)/1000)+"s")}if(result.status!=="completed")throw Error("Generation is still running. Interaction ID: "+id+". Retry retrieval later.");return {result,id}}
-function renderClip(clip){current=clip;const host=$("output");host.innerHTML="";if(clip.data){const bytes=Uint8Array.from(atob(clip.data),c=>c.charCodeAt(0));clip.blob=new Blob([bytes],{type:clip.mime_type||"video/mp4"});if(clip.url)URL.revokeObjectURL(clip.url);clip.url=URL.createObjectURL(clip.blob);const v=document.createElement("video");v.controls=true;v.playsInline=true;v.preload="metadata";v.src=clip.url;host.append(v);$("download").disabled=false}else if(clip.uri){const box=document.createElement("div");box.className="empty";box.textContent="Video saved to Cloud Storage: "+clip.uri+" · Create a signed HTTPS URL in your bucket to play or download it.";host.append(box);$("download").disabled=true}else{host.innerHTML='<div class="empty">The interaction completed but no video payload was returned.</div>';$("download").disabled=true}$("clipBadge").textContent=clip.duration+"s · "+clip.resolution;$("clipInfo").textContent="Interaction ID: "+clip.id;syncActions();renderHistory()}
-function addClip(clip){clips.unshift(clip);if(clips.length>25)clips.pop();renderHistory()}
-function renderHistory(){const host=$("historyList");host.innerHTML="";$("historyCount").textContent=clips.length;if(!clips.length){host.innerHTML='<div class="footnote">No clips generated yet.</div>';return}clips.forEach(c=>{const b=document.createElement("div");b.className="history"+(c===current?" active":"");const title=document.createElement("b");title.textContent=c.label;const meta=document.createElement("small");meta.textContent=c.duration+"s · "+c.resolution;b.append(title,meta);b.onclick=()=>renderClip(c);host.append(b)})}
-async function runGenerate(){if(busy||!validate())return;const duration=+$("duration").value,resolution=$("resolution").value,prompt=$("prompt").value.trim(),task=(start||end)?"image_to_video":refs.some(Boolean)?"reference_to_video":"text_to_video";if(start&&end&&duration>10)return status("First/last frame interpolation must be 3–10 seconds.","error");setBusy(true);status("Submitting video generation…");try{const {result,id}=await create({prompt,task,duration,resolution});const v=videoFrom(result);const clip={id,data:v?.data||null,uri:v?.uri||null,mime_type:v?.mime_type||"video/mp4",duration,resolution,label:prompt.slice(0,58)||"Generated video"};renderClip(clip);addClip(clip);status("Video generation completed.","ok")}catch(e){status(e.message,"error")}finally{setBusy(false);syncActions()}}
-async function runEdit(){if(busy||!current?.id)return;const prompt=$("editPrompt").value.trim();if(!prompt)return status("Enter an edit instruction.","error");setBusy(true);status("Submitting multi-turn edit…");try{const {result,id}=await create({prompt,task:"edit",duration:null,resolution:current.resolution,previousId:current.id,withRefs:false});const v=videoFrom(result),clip={id,data:v?.data||null,uri:v?.uri||null,mime_type:v?.mime_type||"video/mp4",duration:current.duration,resolution:current.resolution,label:"Edit · "+prompt.slice(0,45)};renderClip(clip);addClip(clip);$("editPrompt").value="";status("Video edit completed.","ok")}catch(e){status(e.message,"error")}finally{setBusy(false);syncActions()}}
-async function runExtend(){if(busy||!current?.id||!checkKey())return;const add=5;if(current.duration+add>30)return status("A full +5s extension would exceed the 30-second total limit. No extension was submitted.","error");setBusy(true);status("Submitting video extension…");try{const {result,id}=await create({prompt:"Extend the current video by "+add+" seconds. Continue the existing scene naturally, preserving character identity, visual style, motion continuity and synchronized audio.",task:"extend",duration:Math.min(10,add),resolution:current.resolution,previousId:current.id,withRefs:false});const v=videoFrom(result),clip={id,data:v?.data||null,uri:v?.uri||null,mime_type:v?.mime_type||"video/mp4",duration:current.duration+add,resolution:current.resolution,label:"Extended · "+(current.duration+add)+"s"};renderClip(clip);addClip(clip);status("Extension completed. Displayed cumulative length: "+clip.duration+"s.","ok")}catch(e){status(e.message,"error")}finally{setBusy(false);syncActions()}}
-async function runUpscale(){if(busy||!current?.id||!checkKey())return;const target=$("upscaleTarget").value,allowed=current.resolution==="360p"?["720p","1080p"]:current.resolution==="720p"?["1080p","4k"]:[];if(!allowed.includes(target))return status("Invalid upscale path.","error");setBusy(true);status("Submitting standalone upscale…");try{const {result,id}=await create({prompt:null,task:"upscale",duration:null,resolution:target,previousId:current.id,withRefs:false});const v=videoFrom(result),clip={id,data:v?.data||null,uri:v?.uri||null,mime_type:v?.mime_type||"video/mp4",duration:current.duration,resolution:target,label:"Upscaled · "+target};renderClip(clip);addClip(clip);status("Upscale completed.","ok")}catch(e){status(e.message,"error")}finally{setBusy(false);syncActions()}}
-$("generate").onclick=runGenerate;$("edit").onclick=runEdit;$("extend").onclick=runExtend;$("upscale").onclick=runUpscale;
-$("download").onclick=()=>{if(!current?.url)return;const a=document.createElement("a");a.href=current.url;a.download="gemini-omni-video.mp4";document.body.append(a);a.click();a.remove()};
-$("newSession").onclick=()=>{if(busy)return;current=null;clips=[];renderHistory();$("output").innerHTML='<div class="empty">New session ready. Generate a new clip.</div>';$("clipBadge").textContent="No clip";$("clipInfo").textContent="";$("download").disabled=true;syncActions();status("New session started.")};
-$("clearHistory").onclick=()=>{if(busy)return;clips=[];current=null;renderHistory();$("output").innerHTML='<div class="empty">Session history cleared.</div>';$("clipBadge").textContent="No clip";$("clipInfo").textContent="";$("download").disabled=true;syncActions()};
-
-const OPENROUTER_API="/api/openrouter";
-function assistantStatus(msg,type=""){const el=$("assistantStatus");el.textContent=msg;el.className="status "+type}
-async function runAssistant(){
- if(!$("assistantRun"))return;
- const task=$("assistantTask").value,notes=$("assistantNotes").value.trim(),prompt=$("prompt").value.trim();
- const taskText={improve:"Rewrite and substantially improve the video-generation prompt. Make it visually specific, coherent, cinematic, and suitable for a video model. Preserve the user's intent. Return only the final prompt.",storyboard:"Create a concise shot-by-shot storyboard for a short video. Include shot duration, camera movement, subject action, composition, lighting, and transitions. Keep total duration within 15 seconds.",ideas:"Generate five distinct, production-ready short video concepts. Include a one-line hook and a visual direction for each.",sound:"Create a practical sound and dialogue plan with ambience, sound effects, music mood, and optional concise dialogue. Align audio events with visible actions."}[task];
- const messages=[{role:"system",content:"You are a professional film director and video-prompt designer. Be concrete, visually descriptive, internally consistent, and concise. Do not claim to generate or render media."},{role:"user",content:taskText+"\n\nCurrent video prompt:\n"+(prompt||"(No prompt supplied)")+"\n\nAdditional direction:\n"+(notes||"(None)")+"\n\nRespect the model's 3–15 second duration range where relevant."}];
- $("assistantRun").disabled=true;assistantStatus("Contacting OpenRouter's free-model router…");
+function generationOptions(model,seconds,ratio){
+ const portrait=ratio==="9:16";
+ if(model==="vidu/vidu-q1")return {model,seconds:5,size:portrait?"1080x1920":"1920x1080"};
+ if(model==="wan-ai/wan2.7-t2v")return {model,seconds,size:"720P",width:portrait?720:1280,height:portrait?1280:720,generate_audio:true};
+ return {model};
+}
+modelEl.addEventListener("change",updateModelControls);
+updateModelControls();
+generateBtn.addEventListener("click",async()=>{
+ const rawPrompt=promptEl.value.trim();
+ if(!rawPrompt){setStatus("Enter a video prompt first.","error");promptEl.focus();return}
+ if(!window.puter?.ai?.txt2vid){setStatus("Puter.js did not load. Check your connection and refresh the page.","error");return}
+ const model=modelEl.value,ratio=ratioEl.value;
+ const seconds=durationEl.disabled?undefined:Number(durationEl.value);
+ const options=generationOptions(model,seconds,ratio);
+  const outputPath="videos/omni-"+Date.now()+".mp4";
+  options.puter_output_path=outputPath;
+ const fullPrompt=(ratio+" aspect ratio. "+rawPrompt).trim();
+ generateBtn.disabled=true;downloadBtn.disabled=true;clearOutput();startTimer();setStatus("Submitting a real "+model+" generation request…");
  try{
-  const res=await fetch(OPENROUTER_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"openrouter/free",messages,temperature:0.7,max_tokens:1400})});
-  const raw=await res.text();let data;try{data=raw?JSON.parse(raw):{}}catch{data={error:{message:raw}}}
-  if(!res.ok){const m=data?.error?.message||"OpenRouter request failed.";if(res.status===401)throw Error("OpenRouter rejected this key. Check the key in Settings.");if(res.status===402)throw Error("OpenRouter reports insufficient credits or an account restriction. Confirm the selected model is a free variant.");if(res.status===429)throw Error("OpenRouter free-model rate limit reached. Free requests are limited; wait and try later. "+m);throw Error("OpenRouter HTTP "+res.status+": "+m)}
-  const output=data?.choices?.[0]?.message?.content;
-  assistantOutput=typeof output==="string"?output:Array.isArray(output)?output.map(x=>x.text||"").join("\n"):"";
-  if(!assistantOutput.trim())throw Error("The selected free model returned an empty response.");
-  $("assistantResult").value=assistantOutput;$("assistantUse").disabled=false;
-  const model=data?.model||"free model";assistantStatus("Completed using "+model+". Review the result, then use it as your video prompt.","ok");
- }catch(e){assistantStatus(e.message||"Text assistant failed.","error")}finally{$("assistantRun").disabled=false}
-}
-$("assistantRun").onclick=runAssistant;
-$("assistantUse").onclick=()=>{if(!assistantOutput)return;$("prompt").value=assistantOutput;$("prompt").focus();status("Assistant result copied into the video prompt. Review it before generating.","ok")};
-$("settingsOpen").onclick=()=>$("settings").classList.add("show");$("settingsClose").onclick=()=>$("settings").classList.remove("show");
-updateDuration();renderHistory();syncActions();
+  const videoEl=await puter.ai.txt2vid(fullPrompt,options);
+  stopTimer();
+  if(!(videoEl instanceof HTMLVideoElement))throw new Error("Puter did not return a playable video element.");
+  videoEl.controls=true;videoEl.playsInline=true;videoEl.preload="metadata";videoEl.style.width="100%";
+  videoContainer.replaceChildren(videoEl);
+  currentVideoSrc=videoEl.currentSrc||videoEl.src||videoEl.getAttribute("data-source")||"";
+  playerWrap.classList.add("show");
+  downloadBtn.disabled=!currentVideoSrc;
+  setStatus("Real video generation completed successfully.","ok");
+ }catch(error){
+  stopTimer();
+  const message=error instanceof Error?error.message:String(error);
+  setStatus("Real generation failed: "+message,"error");
+ }finally{generateBtn.disabled=false}
+});
+downloadBtn.addEventListener("click",async()=>{
+ if(!currentVideoSrc){setStatus("No downloadable video URL is available.","error");return}
+ const filename="omni-ai-video-"+Date.now()+".mp4";
+ if(window.puter?.ui?.showSaveFilePicker){
+  downloadBtn.disabled=true;
+  try{
+   const picker=puter.ui.showSaveFilePicker(currentVideoSrc,filename,"url");
+   const saved=await picker.undefinedOnCancel;
+   if(saved){
+    setStatus("Video saved to your Puter files: "+(saved.path||saved.name||filename),"ok");
+    return;
+   }
+   setStatus("Puter save cancelled. Starting browser download…");
+  }catch(error){
+   const message=error instanceof Error?error.message:String(error);
+   setStatus("Puter file save failed: "+message+". Trying browser download…","error");
+  }finally{downloadBtn.disabled=false}
+ }
+ const link=document.createElement("a");link.href=currentVideoSrc;link.download=filename;link.rel="noopener";document.body.append(link);link.click();link.remove();
+});
+clearBtn.addEventListener("click",()=>{stopTimer();clearOutput();promptEl.value="";setStatus("Ready. Add a prompt to start a real generation.");});
+window.addEventListener("beforeunload",stopTimer);
 </script>
 </body>
 </html>

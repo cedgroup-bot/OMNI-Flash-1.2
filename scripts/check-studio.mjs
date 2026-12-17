@@ -11,9 +11,24 @@ function assert(condition, message) {
 }
 
 function validateHtml(html, label) {
-  assert(html.includes("<title>Gemini Omni 1.2 Flash"), label + ": Studio title missing");
-  assert(html.includes("gemini-omni-1.2-flash"), label + ": model identifier missing");
-  assert(html.includes('const API="/api/gemini"'), label + ": secure Gemini proxy route missing");
+  assert(html.includes("<title>OMNI Flash 1.2 — AI Video Studio</title>"), label + ": studio title missing");
+  assert(html.includes('https://js.puter.com/v2/'), label + ": Puter.js SDK missing");
+  assert(html.includes("puter.ai.txt2vid(fullPrompt,options)"), label + ": real Puter generation call missing");
+  assert(html.includes("options.puter_output_path=outputPath"), label + ": generated videos must be persisted to the Puter filesystem");
+  assert(html.includes("puter.ui.showSaveFilePicker(currentVideoSrc,filename,\"url\")"), label + ": persistent Puter save picker missing");
+  assert(html.includes("picker.undefinedOnCancel"), label + ": save cancellation must not leave the download action pending");
+  for (const model of ["wan-ai/wan2.7-t2v", "vidu/vidu-q3-turbo", "vidu/vidu-q3", "vidu/vidu-q1"]) {
+    assert(html.includes('value="' + model + '"'), label + ": missing model " + model);
+  }
+  assert(html.includes('size:"720P"') && html.includes("width:portrait?720:1280,height:portrait?1280:720"), label + ": Wan 2.7 documented resolution/aspect options missing");
+  assert(html.includes('size:portrait?"1080x1920":"1920x1080"'), label + ": Vidu Q1 supported output sizes missing");
+  assert(html.includes('durationEl.disabled=true') && html.includes("Provider default"), label + ": model-specific duration restrictions missing");
+  assert(html.includes('return {model};'), label + ": Vidu Q3 must use documented provider defaults");
+  assert(!/test\s*mode|sample\s*video|test_mode|txt2vid\([^;]*,\s*true\)/i.test(html), label + ": demo/test generation path remains");
+  assert(!html.includes("aspect_ratio:"), label + ": unsupported aspect_ratio option remains");
+  assert(!/gemini|openrouter|generativelanguage\.googleapis\.com/i.test(html), label + ": retired provider reference remains");
+  assert(!/AIza[0-9A-Za-z_-]{30,}/.test(html), label + ": possible hard-coded Google API key detected");
+  assert(!/sk-or-v1-[0-9a-f]{20,}/i.test(html), label + ": possible hard-coded OpenRouter key detected");
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert(scripts.length === 1, label + ": expected exactly one inline application script");
   new Script(scripts[0][1], { filename: label + "/studio-inline.js" });
@@ -21,32 +36,12 @@ function validateHtml(html, label) {
   const selectors = [...scripts[0][1].matchAll(/\$\(["']([^"']+)["']\)/g)].map((match) => match[1]);
   const missing = [...new Set(selectors)].filter((id) => !ids.has(id));
   assert(missing.length === 0, label + ": missing DOM IDs: " + missing.join(", "));
-  assert(!html.includes("x-goog-api-key"), label + ": Gemini credentials must stay server-side");
-  assert(html.includes("openrouter/free") && html.includes('const OPENROUTER_API="/api/openrouter"'), label + ": OpenRouter free text assistant missing");
-  assert(!html.includes("omni_openrouter_api_key"), label + ": OpenRouter key must not be stored in browser");
-  const requiredAssistantIds = [
-    "assistantTask", "assistantNotes", "assistantRun", "assistantStatus",
-    "assistantResult", "assistantUse"
-  ];
-  for (const id of requiredAssistantIds) {
-    assert(ids.has(id), label + ": missing OpenRouter assistant control: " + id);
-  }
-  assert(html.includes('model:"openrouter/free"'), label + ": free-model router selection missing");
-  assert(html.includes('const OPENROUTER_API="/api/openrouter"'), label + ": secure OpenRouter proxy route missing");
-  assert(!html.includes("localStorage") || !html.includes("api_key"), label + ": provider keys must not be stored in localStorage");
-  assert(html.includes('return [f]'), label + ": Gemini response_format must be an array");
-  assert(html.includes('previous_interaction_id'), label + ": multi-turn interaction support missing");
-  assert(html.includes('HTTP 429') || html.includes('code===429'), label + ": Gemini rate-limit guidance missing");
-  assert(html.includes('status===429') || html.includes('res.status===429'), label + ": OpenRouter rate-limit guidance missing");
-  assert(!/AIza[0-9A-Za-z_-]{30,}/.test(html), label + ": possible hard-coded Google API key detected");
-  assert(!/sk-or-v1-[0-9a-f]{20,}/i.test(html), label + ": possible hard-coded OpenRouter key detected");
-  assert(!/generativelanguage\.googleapis\.com[^"' ]*\?key=/i.test(html), label + ": API key must not be placed in URL");
   return { ids: ids.size, selectors: new Set(selectors).size };
 }
 
 const sourceCheck = validateHtml(source, "source");
-const buildCheck = validateHtml(built, "dist");
+validateHtml(built, "dist");
 assert(app.includes('href="/studio.html"'), "Homepage must link to /studio.html");
-console.log("Studio source and production build checks passed.");
-console.log("DOM IDs: " + sourceCheck.ids + "; literal selectors: " + sourceCheck.selectors);
-console.log("Built Studio page validated; homepage link present.");
+console.log("Real-only Puter.js Studio source and production build checks passed.");
+console.log("Model-specific documented options validated; DOM IDs: " + sourceCheck.ids + "; literal selectors: " + sourceCheck.selectors);
+console.log("Demo path absent; homepage link present.");
