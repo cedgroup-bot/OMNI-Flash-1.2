@@ -139,10 +139,15 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
 }
 
 async function handleMedia(request:Request,env:Env,ownerId:string):Promise<Response>{
+ const path=new URL(request.url).pathname;
+ const earlyOutputMatch=path.match(/^\/api\/media\/outputs\/([a-f0-9]{32})(?:\/(content))?$/i);
+ if(earlyOutputMatch&&earlyOutputMatch[2]){
+  const archived=await getArchivedMediaResponse(env,ownerId,earlyOutputMatch[1]);
+  if(archived)return archived;
+ }
  const base=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
  const token=env.OMNI_VIDEO_TOKEN;
  if(!base||!token||!base.startsWith("https://"))return json({error:"Private OMNI Media service is not configured."},503);
- const path=new URL(request.url).pathname;
  let target:string,method=request.method,body:ArrayBuffer|string|undefined;
  const headers:Record<string,string>={"Authorization":"Bearer "+token,"X-OMNI-User-ID":ownerId};
  if(path==="/api/media/assets"&&method==="POST"){
