@@ -36,10 +36,10 @@ Execution states: `draft`, `queued`, `running`, `succeeded`, `failed`, `cancelle
 ## Initial node registry
 
 - `llm.generate`: call OMNI Core language inference.
-- `video.generate`: submit a job to the private OMNI Video Engine.
-- `media.inspect`: inspect generated media metadata and validate output.
-- `media.assemble`: invoke a controlled media renderer such as FFmpeg.
-- `output.publish`: produce an authorized download URL.
+- `video.generate`: submit and poll a job on the private OMNI Video Engine. Workflow submissions use a stable idempotency key so Worker retries do not create duplicate GPU jobs; successful outputs are downloaded through an authenticated, owner-checked Worker route.
+- `media.inspect`: planned; not executable yet.
+- `media.assemble`: planned; controlled FFmpeg rendering is not executable yet.
+- `output.publish`: planned; not executable yet.
 
 Node configuration is data, never executable JavaScript or shell commands. The workflow runner must not accept arbitrary URLs, shell arguments, or user-provided code.
 
