@@ -407,5 +407,43 @@ class VideoApiRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(allowed.status_code, 200)
         self.assertIn(b"assembled-mp4-content", allowed.content)
 
+    async def test_media_assembly_retries_reuse_idempotent_output(self):
+        created = await self.submit(owner="owner-a")
+        job_id = created.json()["id"]
+        source = video.OUTPUT_DIR / f"{job_id}.mp4"
+        source.write_bytes(b"fake-video-content" * 100)
+        with video.db() as conn:
+            conn.execute(
+                "UPDATE video_jobs SET status='succeeded', output_path=? WHERE id=?",
+                (str(source), job_id),
+            )
+        calls = []
+
+        def fake_assemble(scenes, output_path, audio_path=None, **kwargs):
+            calls.append(1)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(b"assembled-mp4-content" * 100)
+            return {
+                "id": output_path.stem, "filename": output_path.name,
+                "path": str(output_path), "duration_seconds": 5.0,
+                "size_bytes": output_path.stat().st_size,
+                "video": {"codec": "h264", "width": 1280, "height": 720},
+                "audio": None, "scene_count": 1, "transition": "fade",
+                "transition_seconds": 0.5, "validated": True,
+            }
+
+        payload = {
+            "scenes": [{"video_job_id": job_id}],
+            "idempotency_key": "execution-1:assemble",
+        }
+        with patch.object(video, "assemble_mp4", side_effect=fake_assemble):
+            first = await self.client.post("/v1/media/assemble", headers=self.headers(), json=payload)
+            second = await self.client.post("/v1/media/assemble", headers=self.headers(), json=payload)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.json()["output"]["id"], second.json()["output"]["id"])
+        self.assertNotIn("path", first.json()["output"])
+        self.assertEqual(len(calls), 1)
+
 if __name__ == "__main__":
     unittest.main()
