@@ -33,6 +33,24 @@ services:
       retries: 10
       start_period: 10m
 
+  video:
+    profiles: ["video"]
+    build:
+      context: ./video
+    environment:
+      OMNI_VIDEO_TOKEN: ${OMNI_VIDEO_TOKEN:?Set OMNI_VIDEO_TOKEN in ai-server/.env}
+      OMNI_VIDEO_MODEL: Wan-AI/Wan2.1-T2V-1.3B-Diffusers
+      OMNI_VIDEO_DB: /data/jobs.sqlite
+      OMNI_VIDEO_OUTPUT: /data/videos
+      HF_HOME: /models
+      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - video-data:/data
+      - wan-model-cache:/models
+    gpus: all
+    restart: unless-stopped
+    networks: [omni-private]
+
   gateway:
     build:
       context: ./gateway
@@ -51,6 +69,8 @@ services:
 
 volumes:
   model-cache:
+  video-data:
+  wan-model-cache:
 
 networks:
   omni-private:
