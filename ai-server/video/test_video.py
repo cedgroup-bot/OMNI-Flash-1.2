@@ -11,7 +11,9 @@ import httpx
 
 # The API tests deliberately avoid importing CUDA/PyTorch or downloading model weights.
 torch_stub = types.ModuleType("torch")
-torch_stub.cuda = types.SimpleNamespace(is_available=lambda: False)
+torch_stub.cuda = types.SimpleNamespace(is_available=lambda: False, is_bf16_supported=lambda: False)
+torch_stub.bfloat16 = "bf16-dtype"
+torch_stub.float16 = "fp16-dtype"
 diffusers_stub = types.ModuleType("diffusers")
 diffusers_stub.WanPipeline = object
 diffusers_utils_stub = types.ModuleType("diffusers.utils")
@@ -55,6 +57,57 @@ class VideoApiRegressionTests(unittest.IsolatedAsyncioTestCase):
             headers=self.headers(owner, token),
             json={"prompt": prompt, "seed": 42},
         )
+
+    async def test_health_requires_loaded_model_not_just_cuda(self):
+        original_cuda = video.torch.cuda
+        original_pipeline = video._pipeline
+        try:
+            video.torch.cuda = types.SimpleNamespace(is_available=lambda: True)
+            video._pipeline = None
+            not_ready = await self.client.get("/health")
+            self.assertEqual(not_ready.status_code, 503)
+            video._pipeline = object()
+            video._gpu_name = "Test GPU"
+            video._gpu_memory_bytes = 16 * 1024**3
+            video._active_dtype = "fp16"
+            ready = await self.client.get("/health")
+            self.assertEqual(ready.status_code, 200)
+            self.assertEqual(ready.json()["gpu"], "Test GPU")
+            self.assertEqual(ready.json()["dtype"], "fp16")
+        finally:
+            video.torch.cuda = original_cuda
+            video._pipeline = original_pipeline
+
+    async def test_auto_dtype_falls_back_to_fp16_without_bf16_support(self):
+        original_cuda = video.torch.cuda
+        original_dtype = video.VIDEO_DTYPE
+        try:
+            video.torch.cuda = types.SimpleNamespace(
+                is_available=lambda: True, is_bf16_supported=lambda: False
+            )
+            video.VIDEO_DTYPE = "auto"
+            dtype, name = video.select_video_dtype()
+            self.assertEqual((dtype, name), (video.torch.float16, "fp16"))
+            video.VIDEO_DTYPE = "bf16"
+            with self.assertRaises(RuntimeError):
+                video.select_video_dtype()
+        finally:
+            video.torch.cuda = original_cuda
+            video.VIDEO_DTYPE = original_dtype
+
+    async def test_auto_dtype_prefers_bf16_when_supported(self):
+        original_cuda = video.torch.cuda
+        original_dtype = video.VIDEO_DTYPE
+        try:
+            video.torch.cuda = types.SimpleNamespace(
+                is_available=lambda: True, is_bf16_supported=lambda: True
+            )
+            video.VIDEO_DTYPE = "auto"
+            dtype, name = video.select_video_dtype()
+            self.assertEqual((dtype, name), (video.torch.bfloat16, "bf16"))
+        finally:
+            video.torch.cuda = original_cuda
+            video.VIDEO_DTYPE = original_dtype
 
     async def test_rejects_missing_and_invalid_credentials(self):
         missing = await self.client.post(
