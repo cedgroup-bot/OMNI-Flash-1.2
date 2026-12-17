@@ -7,6 +7,8 @@ type Task = { id: string; workspaceId: string; title: string; status: Status; pr
 type Store = { workspaces: Workspace[]; tasks: Task[] };
 type Page = "overview" | "tasks" | "workspaces" | "video";
 type VideoJob = { id:string; status:string; progress:number; access_token:string };
+type SceneScript = { title?:string; scenes:Array<{visual_prompt:string}> };
+type FinalMedia = { id:string; content_url:string; duration_seconds:number; size_bytes:number; scene_count:number };
 const KEY = "omni-flash-local-v1";
 const initial: Store = { workspaces: [{ id: "personal", name: "My workspace", description: "A fresh space for your ideas and priorities.", createdAt: new Date().toISOString() }], tasks: [] };
 const uid = () => crypto.randomUUID();
@@ -36,7 +38,27 @@ export default function App() {
   const [videoError,setVideoError]=useState("");
   const [videoJob,setVideoJob]=useState<VideoJob|null>(()=>{try{return JSON.parse(localStorage.getItem("omni-video-job-v1")||"null") as VideoJob|null;}catch{return null;}});
   const [videoDownloading,setVideoDownloading]=useState(false);
+  const [sceneScript,setSceneScript]=useState<SceneScript|null>(null);
+  const [sceneScriptBusy,setSceneScriptBusy]=useState(false);
+  const [sceneJobs,setSceneJobs]=useState<VideoJob[]>(()=>{try{return JSON.parse(localStorage.getItem("omni-scene-jobs-v1")||"[]") as VideoJob[];}catch{return [];}});
+  const [sceneBusy,setSceneBusy]=useState(false);
+  const [mediaBusy,setMediaBusy]=useState(false);
+  const [mediaError,setMediaError]=useState("");
+  const [audioAssetId,setAudioAssetId]=useState(()=>localStorage.getItem("omni-audio-asset-v1")||"");
+  const [finalMedia,setFinalMedia]=useState<FinalMedia|null>(()=>{try{return JSON.parse(localStorage.getItem("omni-final-media-v1")||"null") as FinalMedia|null;}catch{return null;}});
+
   useEffect(()=>{if(videoJob)localStorage.setItem("omni-video-job-v1",JSON.stringify(videoJob));else localStorage.removeItem("omni-video-job-v1");},[videoJob]);
+  useEffect(()=>{localStorage.setItem("omni-scene-jobs-v1",JSON.stringify(sceneJobs));},[sceneJobs]);
+  useEffect(()=>{if(audioAssetId)localStorage.setItem("omni-audio-asset-v1",audioAssetId);else localStorage.removeItem("omni-audio-asset-v1");},[audioAssetId]);
+  useEffect(()=>{if(finalMedia)localStorage.setItem("omni-final-media-v1",JSON.stringify(finalMedia));else localStorage.removeItem("omni-final-media-v1");},[finalMedia]);
+  useEffect(()=>{
+    const running=sceneJobs.filter(job=>["queued","running"].includes(job.status));
+    if(!running.length)return;
+    let stopped=false;
+    const poll=async()=>{const updates=await Promise.all(running.map(async job=>{try{const response=await fetch("/api/videos/"+encodeURIComponent(job.id),{headers:{"X-OMNI-Video-Token":job.access_token}});const data=await response.json();if(!response.ok)throw new Error(data.error||"Scene status check failed.");return {id:job.id,data};}catch(error){if(!stopped)setMediaError(error instanceof Error?error.message:"Scene status check failed.");return null;}}));if(stopped)return;setSceneJobs(current=>current.map(job=>{const update=updates.find(item=>item?.id===job.id);return update?{...job,...update.data}:job;}));};
+    void poll();const timer=window.setInterval(poll,5000);return()=>{stopped=true;window.clearInterval(timer);};
+  },[sceneJobs.map(job=>job.id+":"+job.status).join("|")]);
+
   useEffect(()=>{
     if(!videoJob||!["queued","running"].includes(videoJob.status))return;
     let stopped=false;
@@ -77,6 +99,79 @@ export default function App() {
     try{const response=await fetch("/api/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:videoPrompt.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Video generation could not be started.");setVideoJob({id:data.id,status:data.status,progress:data.progress,access_token:data.access_token});setVideoPrompt("");}
     catch(error){setVideoError(error instanceof Error?error.message:"Could not start video generation.");}
     finally{setVideoBusy(false);}
+  }
+  async function createSceneScript(){
+    if(videoPrompt.trim().length<8)return;
+    setSceneScriptBusy(true);setMediaError("");
+    try{
+      const response=await fetch("/api/ai/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:[
+        {role:"system",content:"You are OMNI's video pre-production engine. Return only valid JSON, with no markdown or commentary. Shape: {\\"title\\":string,\\"scenes\\":[{\\"visual_prompt\\":string}]}. Create 1 to 4 visually distinct, chronologically ordered scenes. Each visual_prompt must be a production-ready text-to-video prompt describing subject, action, camera, environment, and lighting. Keep each prompt under 1200 characters."},
+        {role:"user",content:"Create a short cinematic video plan from this idea: "+videoPrompt.trim()}
+      ],max_tokens:900,temperature:0.5})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||"OMNI script generation failed.");
+      const content=data.choices?.[0]?.message?.content;if(typeof content!=="string")throw new Error("OMNI returned no scene script.");
+      const raw=content.trim().replace(/^\`\`\`(?:json)?\s*/i,"").replace(/\s*\`\`\`$/,"");
+      const parsed=JSON.parse(raw) as SceneScript;
+      if(!Array.isArray(parsed.scenes)||parsed.scenes.length<1||parsed.scenes.length>4||parsed.scenes.some(scene=>typeof scene.visual_prompt!=="string"||scene.visual_prompt.trim().length<8||scene.visual_prompt.length>1200))throw new Error("The AI script must contain 1–4 valid scene prompts.");
+      setSceneScript(parsed);setSceneJobs([]);setAudioAssetId("");setFinalMedia(null);
+    }catch(error){setMediaError(error instanceof Error?error.message:"Could not create the AI scene script.");}
+    finally{setSceneScriptBusy(false);}
+  }
+  async function generateSceneJobs(){
+    if(!sceneScript||sceneBusy)return;
+    setSceneBusy(true);setMediaError("");setFinalMedia(null);
+    let capability=sceneJobs[0]?.access_token||videoJob?.access_token||"";
+    try{
+      for(const scene of sceneScript.scenes){
+        const headers:Record<string,string>={"Content-Type":"application/json"};
+        if(capability)headers["X-OMNI-Video-Token"]=capability;
+        const response=await fetch("/api/videos",{method:"POST",headers,body:JSON.stringify({prompt:scene.visual_prompt})});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||"A scene could not be queued.");
+        capability=data.access_token||capability;
+        if(!capability)throw new Error("OMNI did not return a private media access token.");
+        const job:VideoJob={id:data.id,status:data.status,progress:data.progress||0,access_token:capability};
+        setSceneJobs(current=>[...current,job]);
+      }
+    }catch(error){setMediaError(error instanceof Error?error.message:"Scene generation could not be completed.");}
+    finally{setSceneBusy(false);}
+  }
+  async function uploadNarration(file?:File){
+    if(!file)return;
+    const capability=sceneJobs[0]?.access_token||videoJob?.access_token;
+    if(!capability){setMediaError("Generate at least one scene first to create your private media workspace.");return;}
+    setMediaBusy(true);setMediaError("");
+    try{
+      const response=await fetch("/api/media/assets",{method:"POST",headers:{"Content-Type":file.type,"X-OMNI-Asset-Name":file.name,"X-OMNI-Video-Token":capability},body:file});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||"Narration upload failed.");
+      setAudioAssetId(data.id);
+    }catch(error){setMediaError(error instanceof Error?error.message:"Narration upload failed.");}
+    finally{setMediaBusy(false);}
+  }
+  async function assembleFinalMedia(){
+    const capability=sceneJobs[0]?.access_token;
+    if(!capability||!sceneJobs.length||sceneJobs.some(job=>job.status!=="succeeded"))return;
+    setMediaBusy(true);setMediaError("");
+    try{
+      const response=await fetch("/api/media/assemble",{method:"POST",headers:{"Content-Type":"application/json","X-OMNI-Video-Token":capability},body:JSON.stringify({
+        scenes:sceneJobs.map(job=>({video_job_id:job.id})),
+        ...(audioAssetId?{audio_asset_id:audioAssetId}:{}),
+        width:1280,height:720,fps:30,transition:"fade",transition_seconds:0.5
+      })});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||"FFmpeg assembly failed.");
+      setFinalMedia(data.output as FinalMedia);
+    }catch(error){setMediaError(error instanceof Error?error.message:"Final MP4 assembly failed.");}
+    finally{setMediaBusy(false);}
+  }
+  async function downloadFinalMedia(){
+    const capability=sceneJobs[0]?.access_token;
+    if(!finalMedia||!capability)return;
+    setMediaBusy(true);setMediaError("");
+    try{
+      const response=await fetch("/api/media/outputs/"+encodeURIComponent(finalMedia.id)+"/content",{headers:{"X-OMNI-Video-Token":capability}});
+      if(!response.ok)throw new Error("The assembled MP4 is not available.");
+      const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="omni-final-"+finalMedia.id+".mp4";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+    }catch(error){setMediaError(error instanceof Error?error.message:"Final MP4 download failed.");}
+    finally{setMediaBusy(false);}
   }
   async function downloadVideo(){
     if(!videoJob)return;setVideoDownloading(true);setVideoError("");
@@ -141,6 +236,17 @@ export default function App() {
             <div className="video-privacy-note">No login required. Your private job access token is stored only in this browser. Keep this browser data private to retain access to your job.</div>
           </section>
         </div>
+        <section className="surface omni-media-pipeline">
+          <div className="panel-heading"><div><span className="eyebrow">OMNI MEDIA ENGINE</span><h3>Prompt → Script → Scenes → Final MP4</h3></div><span className="video-model-tag">FFMPEG + FFPROBE</span></div>
+          <p className="muted-note">Use the prompt above to create a structured scene plan with OMNI Core, generate each scene on the private Wan GPU engine, then assemble and validate one MP4.</p>
+          <div className="media-actions"><button className="button-primary" type="button" onClick={createSceneScript} disabled={sceneScriptBusy||videoPrompt.trim().length<8}>{sceneScriptBusy?"Writing script...":"Generate AI scene script"}</button></div>
+          {sceneScript&&<div className="media-script"><b>{sceneScript.title||"AI scene plan"}</b><ol>{sceneScript.scenes.map((scene,index)=><li key={index}><span>Scene {index+1}</span><p>{scene.visual_prompt}</p></li>)}</ol><button className="button-primary" type="button" onClick={generateSceneJobs} disabled={sceneBusy||!sceneScript.scenes.length}>{sceneBusy?"Queueing scenes...":"Generate all scenes"}</button></div>}
+          {sceneJobs.length>0&&<div className="media-scene-jobs"><b>Scene rendering</b>{sceneJobs.map((job,index)=><div className="media-scene-row" key={job.id}><span>Scene {index+1}</span><b>{job.status}</b><span>{job.progress||0}%</span></div>)}</div>}
+          <div className="media-audio-row"><label>Optional narration / music<input type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/ogg,audio/flac" onChange={event=>void uploadNarration(event.target.files?.[0])} disabled={mediaBusy}/></label>{audioAssetId&&<span className="media-audio-ready">Audio asset ready</span>}</div>
+          <div className="media-actions"><button className="button-primary" type="button" onClick={assembleFinalMedia} disabled={mediaBusy||!sceneJobs.length||sceneJobs.some(job=>job.status!=="succeeded")}>{mediaBusy?"Processing...":"Assemble final MP4"}</button>{finalMedia&&<button className="button-ghost" type="button" onClick={downloadFinalMedia} disabled={mediaBusy}>Download final MP4</button>}</div>
+          {finalMedia&&<div className="media-final-ready"><b>Final MP4 validated</b><span>{finalMedia.duration_seconds.toFixed(1)} seconds · {finalMedia.scene_count} scenes · {(finalMedia.size_bytes/1024/1024).toFixed(1)} MB</span></div>}
+          {mediaError&&<div className="video-error" role="alert">{mediaError}</div>}
+        </section>
       </div>}
       <footer className="footer"><span>OMNI FLASH 1.2</span><span>Simple tools. Clear focus. <b>Made for your momentum.</b></span></footer>
     </main>
