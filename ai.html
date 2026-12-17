@@ -25,17 +25,17 @@
 <script>
 "use strict";
 const $=id=>document.getElementById(id),form=$("form"),promptEl=$("prompt"),messagesEl=$("messages"),welcome=$("welcome"),send=$("send"),typing=$("typing");
-let history=[],busy=false;
+const systemPrompt={role:"system",content:"You are OMNI Core, the independent AI assistant inside OMNI Flash 1.2. Be accurate, clear, helpful, and honest. Do not claim to have tools, live web access, or abilities that are not provided in this conversation. If uncertain, say so."};\nlet history=[systemPrompt],busy=false;
 function addMessage(role,content,error=false){const row=document.createElement("div");row.className="message "+role;const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent=role==="user"?"YOU":"O";const bubble=document.createElement("div");bubble.className="bubble"+(error?" error":"");bubble.textContent=content;row.append(avatar,bubble);messagesEl.append(row);row.scrollIntoView({behavior:"smooth",block:"nearest"});welcome.hidden=true;return bubble}
 async function checkHealth(){try{const r=await fetch("/api/ai/health",{cache:"no-store"});const data=await r.json();if(data.status==="configured"){ $("healthDot").className="dot ready";$("healthText").textContent="Model configured";}else{$("healthDot").className="dot error";$("healthText").textContent="Server setup required";}}catch{$("healthDot").className="dot error";$("healthText").textContent="Server unavailable";}}
 function setBusy(value){busy=value;send.disabled=value;typing.hidden=!value;promptEl.disabled=value;}
 async function sendMessage(text){const content=text.trim();if(!content||busy)return;history.push({role:"user",content});addMessage("user",content);promptEl.value="";promptEl.style.height="auto";setBusy(true);
-try{const response=await fetch("/api/ai/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:history,max_tokens:900,temperature:0.7})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"OMNI could not complete the request (HTTP "+response.status+").");const answer=data.choices?.[0]?.message?.content;if(typeof answer!=="string"||!answer.trim())throw new Error("The model returned an empty response.");history.push({role:"assistant",content:answer});addMessage("assistant",answer);}catch(error){const message=error instanceof Error?error.message:"Unknown error";addMessage("assistant",message,true);history.pop();}finally{setBusy(false);promptEl.focus();}}
+try{const response=await fetch("/api/ai/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:history.slice(-40),max_tokens:900,temperature:0.7})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"OMNI could not complete the request (HTTP "+response.status+").");const answer=data.choices?.[0]?.message?.content;if(typeof answer!=="string"||!answer.trim())throw new Error("The model returned an empty response.");history.push({role:"assistant",content:answer});addMessage("assistant",answer);}catch(error){const message=error instanceof Error?error.message:"Unknown error";addMessage("assistant",message,true);history.pop();}finally{setBusy(false);promptEl.focus();}}
 form.addEventListener("submit",e=>{e.preventDefault();sendMessage(promptEl.value)});
 promptEl.addEventListener("input",()=>{promptEl.style.height="auto";promptEl.style.height=Math.min(promptEl.scrollHeight,180)+"px"});
 promptEl.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();form.requestSubmit()}});
 document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{promptEl.value=button.dataset.prompt||"";promptEl.focus();}));
-$("clear").addEventListener("click",()=>{if(busy)return;history=[];messagesEl.replaceChildren();welcome.hidden=false;promptEl.value="";});
+$("clear").addEventListener("click",()=>{if(busy)return;history=[systemPrompt];messagesEl.replaceChildren();welcome.hidden=false;promptEl.value="";});
 checkHealth();promptEl.focus();
 </script>
 </body>
