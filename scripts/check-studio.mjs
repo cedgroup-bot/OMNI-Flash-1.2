@@ -13,7 +13,7 @@ function assert(condition, message) {
 function validateHtml(html, label) {
   assert(html.includes("<title>OMNI Flash 1.2 — AI Video Studio</title>"), label + ": studio title missing");
   assert(html.includes('https://js.puter.com/v2/'), label + ": Puter.js SDK missing");
-  assert(html.includes("puter.ai.txt2vid(fullPrompt,options)"), label + ": real Puter generation call missing");
+  assert(html.includes("puter.ai.txt2vid(fullPrompt,options)"), label + ": real Puter generation call missing");\n  assert(html.includes("options.puter_output_path=outputPath"), label + ": generated videos must be persisted to the Puter filesystem");\n  assert(html.includes("puter.ui.showSaveFilePicker(currentVideoSrc,filename,\"url\")"), label + ": persistent Puter save picker missing");
   for (const model of ["wan-ai/wan2.7-t2v", "vidu/vidu-q3-turbo", "vidu/vidu-q3", "vidu/vidu-q1"]) {
     assert(html.includes('value="' + model + '"'), label + ": missing model " + model);
   }
