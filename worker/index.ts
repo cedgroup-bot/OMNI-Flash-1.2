@@ -129,8 +129,12 @@ async function handle(request:Request,env:Env):Promise<Response>{
    const executionId=id();
    await env.DB.prepare("INSERT INTO workflow_executions(id,workflow_id,owner_uid,status,input_json,started_at) VALUES(?,?,?,'running',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(executionId,flowId,user.uid,JSON.stringify(input)).run();
    const outputs:Record<string,unknown>={};
+   let activeNodeId:string|null=null;
    try{
     for(const node of ordered){
+     activeNodeId=node.id;
+     const nodeRunId=id();
+     await env.DB.prepare("INSERT INTO workflow_node_runs(id,execution_id,node_id,status,input_json) VALUES(?,?,?,'running',?)").bind(nodeRunId,executionId,node.id,JSON.stringify({workflow_input:input,previous_outputs:outputs})).run();
      const prompt=node.config?.prompt;
      if(typeof prompt!=="string"||!prompt.trim()||prompt.length>12000)throw new Error("Node "+node.id+" requires a prompt of 1–12,000 characters.");
      const upstream=await fetch(inferenceUrl+"/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+inferenceToken,"Content-Type":"application/json"},body:JSON.stringify({model:"omni-core",messages:[{role:"system",content:"You are an execution node in the OMNI workflow engine. Return the requested result directly."},{role:"user",content:prompt+"\\n\\nWorkflow input: "+JSON.stringify(input)+"\\n\\nPrevious node outputs: "+JSON.stringify(outputs)}],max_tokens:900,temperature:0.7,stream:false})});
@@ -139,11 +143,14 @@ async function handle(request:Request,env:Env):Promise<Response>{
      const content=result.choices?.[0]?.message?.content;
      if(typeof content!=="string")throw new Error("Inference service returned no text for node "+node.id+".");
      outputs[node.id]={text:content};
+     await env.DB.prepare("UPDATE workflow_node_runs SET status='succeeded',output_json=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE execution_id=? AND node_id=?").bind(JSON.stringify(outputs[node.id]),executionId,node.id).run();
+     activeNodeId=null;
     }
     await env.DB.prepare("UPDATE workflow_executions SET status='succeeded',output_json=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_uid=?").bind(JSON.stringify(outputs),executionId,user.uid).run();
     return json({execution:{id:executionId,status:"succeeded",outputs}},200);
    }catch(error){
     const message=error instanceof Error?error.message:"Workflow execution failed.";
+    if(activeNodeId)await env.DB.prepare("UPDATE workflow_node_runs SET status='failed',error_message=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE execution_id=? AND node_id=?").bind(message.slice(0,500),executionId,activeNodeId).run();
     await env.DB.prepare("UPDATE workflow_executions SET status='failed',error_code='NODE_EXECUTION_FAILED',error_message=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_uid=?").bind(message.slice(0,500),executionId,user.uid).run();
     return json({execution:{id:executionId,status:"failed",error:message,completed_nodes:Object.keys(outputs),outputs}},502);
    }
