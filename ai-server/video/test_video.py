@@ -197,6 +197,52 @@ class VideoApiRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.content, b"fake-mp4-content")
 
+    async def test_cleanup_retains_job_when_mp4_deletion_fails(self):
+        from unittest.mock import patch
+
+        video.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        output = video.OUTPUT_DIR / "locked.mp4"
+        output.write_bytes(b"keep-this-file")
+        with video.db() as conn:
+            conn.execute(
+                """INSERT INTO video_jobs
+                   (id, owner_id, prompt, seed, status, progress, output_path,
+                    created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 'succeeded', 100, ?, ?, ?)""",
+                ("locked-job", "owner-a", "A locked video", 1,
+                 str(output), 1, 1),
+            )
+        with patch.object(Path, "unlink", side_effect=PermissionError("locked")):
+            removed = video.cleanup_expired_jobs()
+        self.assertEqual(removed, 0)
+        self.assertTrue(output.exists())
+        with video.db() as conn:
+            row = conn.execute(
+                "SELECT id FROM video_jobs WHERE id='locked-job'"
+            ).fetchone()
+        self.assertIsNotNone(row)
+
+    async def test_cleanup_never_unlinks_file_outside_video_directory(self):
+        outside = Path(self.temp.name) / "outside.mp4"
+        outside.write_bytes(b"outside")
+        with video.db() as conn:
+            conn.execute(
+                """INSERT INTO video_jobs
+                   (id, owner_id, prompt, seed, status, progress, output_path,
+                    created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 'succeeded', 100, ?, ?, ?)""",
+                ("outside-job", "owner-a", "An outside video", 1,
+                 str(outside), 1, 1),
+            )
+        removed = video.cleanup_expired_jobs()
+        self.assertEqual(removed, 1)
+        self.assertTrue(outside.exists())
+        with video.db() as conn:
+            row = conn.execute(
+                "SELECT id FROM video_jobs WHERE id='outside-job'"
+            ).fetchone()
+        self.assertIsNone(row)
+
     async def test_expired_terminal_job_and_mp4_are_removed(self):
         video.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         output = video.OUTPUT_DIR / "expired.mp4"
