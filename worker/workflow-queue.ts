@@ -75,14 +75,14 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   return;
  }
  const node = ordered[job.node_index];
- let promptText = typeof node.config?.prompt === "string" ? node.config.promptText : "";
+ let promptText = typeof node.config?.prompt === "string" ? node.config.prompt.trim() : "";
  if (node.type === "video.generate" && !promptText
      && typeof node.config?.prompt_from_node === "string"
      && Number.isInteger(node.config?.scene_index)) {
   const source = outputs[node.config.prompt_from_node] as {text?:unknown} | undefined;
   if (typeof source?.text === "string") {
    try {
-    const raw = source.text.trim().replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
+    const raw = source.text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     const script = JSON.parse(raw) as {scenes?:Array<{visual_prompt?:unknown;prompt?:unknown}>};
     const scene = script.scenes?.[Number(node.config.scene_index)];
     const resolved = scene?.visual_prompt ?? scene?.prompt;
