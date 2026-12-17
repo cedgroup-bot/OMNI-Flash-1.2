@@ -169,6 +169,31 @@ async function handle(request:Request,env:Env):Promise<Response>{
   await env.DB.prepare("INSERT INTO workflows(id,owner_uid,name,description,definition_json) VALUES(?,?,?,?,?)").bind(flowId,user.uid,body.name.trim(),body.description,serialized).run();
   return json({workflow:{id:flowId,name:body.name.trim(),description:body.description,definition:body.definition,version:1}},201);
  }
+ const videoContentMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)\/executions\/([0-9a-f-]+)\/nodes\/([a-zA-Z0-9_-]{1,64})\/content$/i);
+ if(videoContentMatch&&request.method==="GET"){
+  const [,workflowId,executionId,nodeId]=videoContentMatch;
+  const owned=await env.DB.prepare("SELECT 1 FROM workflow_executions e JOIN workflows w ON w.id=e.workflow_id AND w.owner_uid=e.owner_uid WHERE e.id=? AND e.workflow_id=? AND e.owner_uid=?").bind(executionId,workflowId,user.uid).first();
+  if(!owned)return json({error:"Execution not found"},404);
+  const node=await env.DB.prepare("SELECT status,output_json FROM workflow_node_runs WHERE execution_id=? AND node_id=?").bind(executionId,nodeId).first<{status:string;output_json:string|null}>();
+  if(!node||node.status!=="succeeded"||!node.output_json)return json({error:"Video output is not ready"},409);
+  let output:{video_job_id?:unknown};
+  try{output=JSON.parse(node.output_json) as {video_job_id?:unknown};}catch{return json({error:"Video output metadata is invalid"},500);}
+  if(typeof output.video_job_id!=="string"||!output.video_job_id)return json({error:"Video output metadata is invalid"},500);
+  const videoBase=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
+  if(!videoBase||!env.OMNI_VIDEO_TOKEN||!videoBase.startsWith("https://"))return json({error:"Private OMNI Video service is not configured"},503);
+  try{
+   const upstream=await fetch(videoBase+"/v1/videos/"+encodeURIComponent(output.video_job_id)+"/content",{
+    headers:{"Authorization":"Bearer "+env.OMNI_VIDEO_TOKEN,"X-OMNI-User-ID":user.uid}
+   });
+   if(!upstream.ok)return json({error:upstream.status===409?"Video output is not ready":"Video output could not be retrieved"},upstream.status===404?404:upstream.status===409?409:502);
+   return new Response(upstream.body,{status:200,headers:{
+    "Content-Type":"video/mp4",
+    "Content-Disposition":'attachment; filename="omni-workflow-video.mp4"',
+    "Cache-Control":"private, no-store",
+    "X-Content-Type-Options":"nosniff"
+   }});
+  }catch(error){console.error("OMNI workflow video download failed",error);return json({error:"Video service is unreachable"},502);}
+ }
  const flowMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)(?:\/(executions|run)(?:\/([0-9a-f-]+))?(?:\/(cancel))?)?$/i);
  if(flowMatch){
   const flowId=flowMatch[1],sub=flowMatch[2]||null,executionId=flowMatch[3]||null;
@@ -200,10 +225,11 @@ async function handle(request:Request,env:Env):Promise<Response>{
    if(!Array.isArray(definition.nodes)||definition.nodes.length>10||!Array.isArray(definition.edges))return json({error:"This executor currently accepts up to 10 nodes."},400);
    const ordered=orderFlow(definition.nodes,definition.edges);
    if(!ordered)return json({error:"Workflow graph contains a cycle or invalid dependency."},400);
-   const unsupported=ordered.find(node=>node.type!=="llm.generate");
-   if(unsupported)return json({error:"This queue worker currently supports llm.generate only. Video and media nodes require their dedicated services.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
-   if(ordered.some(node=>typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim()||(node.config.prompt as string).length>12000))return json({error:"Every llm.generate node requires a prompt of 1–12,000 characters."},400);
-   if(!env.OMNI_INFERENCE_URL||!env.OMNI_INFERENCE_TOKEN)return json({error:"OMNI self-hosted inference is not configured. No workflow was queued.",code:"INFERENCE_NOT_CONFIGURED"},503);
+   const unsupported=ordered.find(node=>!["llm.generate","video.generate"].includes(node.type));
+   if(unsupported)return json({error:"This executor supports llm.generate and video.generate nodes. Media assembly nodes are not available yet.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
+   if(ordered.some(node=>["llm.generate","video.generate"].includes(node.type)&&(typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim()||(node.config.prompt as string).length>12000)))return json({error:"Every generation node requires a prompt of 1–12,000 characters."},400);
+   if(ordered.some(node=>node.type==="llm.generate")&&(!env.OMNI_INFERENCE_URL||!env.OMNI_INFERENCE_TOKEN))return json({error:"OMNI self-hosted inference is not configured. No workflow was queued.",code:"INFERENCE_NOT_CONFIGURED"},503);
+   if(ordered.some(node=>node.type==="video.generate")&&(!env.OMNI_VIDEO_URL?.startsWith("https://")||!env.OMNI_VIDEO_TOKEN))return json({error:"Private OMNI Video GPU service is not configured. No workflow was queued.",code:"VIDEO_NOT_CONFIGURED"},503);
    const ip=request.headers.get("CF-Connecting-IP")||user.uid;
    const allowance=await env.AI_RATE_LIMITER.limit({key:"flow:"+ip});
    if(!allowance.success)return json({error:"Workflow execution limit reached. Try again in one minute."},429);
