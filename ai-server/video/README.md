@@ -8,7 +8,8 @@ This is the first real, self-hosted text-to-video worker. It runs locally on an 
 - Initial output: 832×480 landscape, 81 frames, 16 FPS (about five seconds).
 - One generation worker per service process; requests are queued in SQLite.
 - Text-to-video only in this first engine. Image-to-video, audio, editing, and multi-GPU scheduling are not implemented yet.
-- The service loads the model during startup and does not become healthy until CUDA and model weights initialize successfully.
+- The service loads the model during startup and does not become healthy until CUDA and model weights initialize successfully. `/health` reports the selected GPU, VRAM, and inference dtype without exposing credentials.
+- `OMNI_VIDEO_DTYPE=auto` selects bfloat16 when the GPU reports support, otherwise float16. Set it to `bf16` or `fp16` to force a mode; an unsupported forced bfloat16 setting fails startup clearly.
 
 Wan's 1.3B checkpoint is the smaller starting point. Published model material describes roughly 8.19 GB VRAM in favorable configurations, while Diffusers documentation examples may require around 11 GB or more depending on versions and settings. Plan for at least 16 GB VRAM and benchmark on the actual GPU before production use. The first run downloads model weights into the persistent `wan-model-cache` volume.
 
