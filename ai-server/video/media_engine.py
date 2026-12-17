@@ -5,6 +5,7 @@ OMNI's media storage root before they reach this module.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -200,12 +201,17 @@ def assemble_mp4(
         if audio_index is not None and not result["has_audio"]:
             raise MediaError("The assembled MP4 is missing its requested audio track.")
         os.replace(temporary, output_path)
+        digest = hashlib.sha256()
+        with output_path.open("rb") as media_file:
+            for chunk in iter(lambda: media_file.read(1024 * 1024), b""):
+                digest.update(chunk)
         return {
             "id": output_path.stem,
             "filename": output_path.name,
             "path": str(output_path),
             "duration_seconds": result["duration_seconds"],
             "size_bytes": result["size_bytes"],
+            "sha256": digest.hexdigest(),
             "video": result["video"],
             "audio": result["audio"],
             "scene_count": len(normalized),
