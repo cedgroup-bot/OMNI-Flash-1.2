@@ -20,6 +20,9 @@ MODEL_ID = os.environ.get("OMNI_VIDEO_MODEL", "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
 DB_PATH = Path(os.environ.get("OMNI_VIDEO_DB", "/data/jobs.sqlite"))
 OUTPUT_DIR = Path(os.environ.get("OMNI_VIDEO_OUTPUT", "/data/videos"))
 MAX_PROMPT_CHARS = 4000
+MAX_QUEUED_JOBS = int(os.environ.get("OMNI_VIDEO_MAX_QUEUED_JOBS", "20"))
+JOB_RETENTION_SECONDS = int(os.environ.get("OMNI_VIDEO_JOB_RETENTION_SECONDS", str(7 * 24 * 60 * 60)))
+CLEANUP_INTERVAL_SECONDS = 60 * 60
 WIDTH, HEIGHT, FRAMES, FPS = 832, 480, 81, 16
 
 _pipeline: WanPipeline | None = None
@@ -71,6 +74,37 @@ def initialize() -> None:
             "UPDATE video_jobs SET status='queued', progress=0, updated_at=? WHERE status='running'",
             (int(time.time()),),
         )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_video_jobs_queue ON video_jobs(status, created_at)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_video_jobs_retention ON video_jobs(status, updated_at)"
+        )
+
+
+def cleanup_expired_jobs() -> int:
+    """Delete terminal jobs and their MP4 files after the configured retention period."""
+    cutoff = int(time.time()) - max(3600, JOB_RETENTION_SECONDS)
+    removed_paths: list[Path] = []
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT id, output_path FROM video_jobs
+               WHERE status IN ('succeeded', 'failed') AND updated_at < ?""",
+            (cutoff,),
+        ).fetchall()
+        for row in rows:
+            if row["output_path"]:
+                candidate = Path(row["output_path"]).resolve()
+                if candidate.parent == OUTPUT_DIR.resolve() and candidate.suffix == ".mp4":
+                    removed_paths.append(candidate)
+        conn.execute(
+            """DELETE FROM video_jobs
+               WHERE status IN ('succeeded', 'failed') AND updated_at < ?""",
+            (cutoff,),
+        )
+    for path in removed_paths:
+        path.unlink(missing_ok=True)
+    return len(rows)
 
 
 def load_pipeline() -> WanPipeline:
@@ -141,7 +175,15 @@ def update_job(job_id: str, status: str, progress: int, output_path: str | None 
 
 
 def worker_loop() -> None:
+    next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
     while not _stop.is_set():
+        if time.monotonic() >= next_cleanup:
+            try:
+                cleanup_expired_jobs()
+            except Exception:
+                # A cleanup failure must never stop GPU job processing.
+                pass
+            next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
         job = claim_next()
         if job is None:
             _stop.wait(2)
@@ -219,6 +261,15 @@ async def create_video(
     now = int(time.time())
     seed = payload.seed if payload.seed is not None else secrets.randbelow(2**31)
     with db() as conn:
+        queued = conn.execute(
+            "SELECT COUNT(*) FROM video_jobs WHERE status='queued'"
+        ).fetchone()[0]
+        if queued >= MAX_QUEUED_JOBS:
+            raise HTTPException(
+                status_code=429,
+                detail="The video queue is full. Please retry when a generation slot is available.",
+                headers={"Retry-After": "60"},
+            )
         conn.execute(
             """INSERT INTO video_jobs
                (id, owner_id, prompt, seed, status, progress, created_at, updated_at)
