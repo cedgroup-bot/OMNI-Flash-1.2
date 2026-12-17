@@ -14,7 +14,7 @@ from diffusers import WanPipeline
 from diffusers.utils import export_to_video
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 TOKEN = os.environ.get("OMNI_VIDEO_TOKEN", "")
 MODEL_ID = os.environ.get("OMNI_VIDEO_MODEL", "Wan-AI/Wan2.1-T2V-1.3B-Diffusers")
@@ -35,6 +35,14 @@ logger = logging.getLogger("omni.video")
 class VideoRequest(BaseModel):
     prompt: str = Field(min_length=8, max_length=MAX_PROMPT_CHARS)
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+
+    @field_validator("prompt")
+    @classmethod
+    def normalize_prompt(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 8:
+            raise ValueError("Prompt must contain at least 8 non-whitespace characters.")
+        return value
 
 
 @contextmanager
