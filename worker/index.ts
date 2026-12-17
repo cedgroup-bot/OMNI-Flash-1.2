@@ -1,6 +1,7 @@
+import { archiveMediaOutput, getArchivedMediaResponse, getMediaArchiveStatus } from "./media-archive";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { processWorkflowQueue } from "./workflow-queue";
-interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string; OMNI_VIDEO_URL?:string; OMNI_VIDEO_TOKEN?:string; AI_RATE_LIMITER:RateLimit }
+interface Env { DB:D1Database; ASSETS:Fetcher; MEDIA_ARCHIVE?:R2Bucket; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string; OMNI_VIDEO_URL?:string; OMNI_VIDEO_TOKEN?:string; AI_RATE_LIMITER:RateLimit }
 interface Auth { uid:string; email:string }
 const firebaseKeys=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
@@ -173,7 +174,33 @@ async function handleMedia(request:Request,env:Env,ownerId:string):Promise<Respo
    const status=upstream.status===404?404:upstream.status===409?409:upstream.status===413?413:upstream.status===415?415:upstream.status===422?422:upstream.status===503?503:502;
    return json({error:upstream.status===404?"Media asset or output not found.":upstream.status===409?"Media output is not ready.":"OMNI Media service could not complete the request."},status);
   }
-  if(path.endsWith("/content"))return new Response(upstream.body,{status:200,headers:{"Content-Type":"video/mp4","Content-Disposition":'attachment; filename="omni-final.mp4"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  const outputMatch=path.match(/^\\/api\\/media\\/outputs\\/([a-f0-9]{32})(?:\\/(content))?$/i);
+  if(outputMatch&&outputMatch[2]){
+   const archived=await getArchivedMediaResponse(env,ownerId,outputMatch[1]);
+   if(archived)return archived;
+   if(env.MEDIA_ARCHIVE){
+    const status=await getMediaArchiveStatus(env,ownerId,outputMatch[1]);
+    if(status==="local_only")console.warn("OMNI archive object missing; falling back to local media",outputMatch[1]);
+   }
+   return new Response(upstream.body,{status:200,headers:{"Content-Type":"video/mp4","Content-Disposition":'attachment; filename="omni-final.mp4"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  }
+  if(path==="/api/media/assemble"&&method==="POST"){
+   const result=await upstream.json() as {output?:MediaOutputMetadata};
+   if(!result.output||typeof result.output!=="object")return json({error:"OMNI Media service returned invalid assembly metadata."},502);
+   try{
+    const archiveStatus=await archiveMediaOutput(env,ownerId,result.output);
+    return json({output:{...result.output,archive_status:archiveStatus}},upstream.status);
+   }catch(error){
+    console.error("OMNI MP4 archival failed",error);
+    return json({error:"The MP4 was assembled but durable archival failed. Retry the same assembly request; the existing render will be reused.",code:"MEDIA_ARCHIVE_FAILED",output_id:result.output.id},503);
+   }
+  }
+  if(outputMatch&&!outputMatch[2]){
+   const result=await upstream.json() as {output?:MediaOutputMetadata};
+   if(!result.output||typeof result.output!=="object")return json({error:"OMNI Media service returned invalid output metadata."},502);
+   const archiveStatus=await getMediaArchiveStatus(env,ownerId,outputMatch[1]);
+   return json({output:{...result.output,archive_status:archiveStatus}},upstream.status);
+  }
   return new Response(upstream.body,{status:upstream.status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
  }catch(error){
   console.error("OMNI media request failed",error);
