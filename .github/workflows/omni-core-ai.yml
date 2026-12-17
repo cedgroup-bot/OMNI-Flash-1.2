@@ -33,7 +33,11 @@ jobs:
         run: python -m pip install fastapi==0.115.12 uvicorn==0.34.2 httpx==0.28.1
       - name: Run gateway regression tests
         run: python -m unittest discover -s ai-server/gateway -p 'test_*.py' -v
-      - name: Run GPU-free video API regression tests
+      - name: Install FFmpeg integration tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Run video API and real media-engine regression tests
         run: python -m unittest discover -s ai-server/video -p 'test_*.py' -v
       - name: Validate Python syntax
-        run: python -m py_compile ai-server/gateway/main.py ai-server/video/main.py
+        run: python -m py_compile ai-server/gateway/main.py ai-server/video/main.py ai-server/video/media_engine.py
