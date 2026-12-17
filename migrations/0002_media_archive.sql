@@ -1,7 +1,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS media_archive (
-  owner_uid TEXT NOT NULL REFERENCES user_profiles(uid) ON DELETE CASCADE,
+  owner_uid TEXT NOT NULL,
   output_id TEXT NOT NULL,
   object_key TEXT NOT NULL UNIQUE,
   sha256 TEXT NOT NULL DEFAULT '',
