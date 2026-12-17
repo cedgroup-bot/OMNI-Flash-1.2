@@ -43,6 +43,24 @@ Execution states: `draft`, `queued`, `running`, `succeeded`, `failed`, `cancelle
 
 Node configuration is data, never executable JavaScript or shell commands. The workflow runner must not accept arbitrary URLs, shell arguments, or user-provided code. Media nodes call only the private OMNI Video/Media service with owner-scoped IDs; FFmpeg arguments are built by the server, never supplied by the model.
 
+## Prompt-to-MP4 workflow contract
+
+For a script-first workflow, configure the `llm.generate` node to return JSON only, with a `scenes` array. Each scene must include a concise `visual_prompt` field. Example model output:
+
+```json
+{
+  "title": "Island sunrise",
+  "scenes": [
+    {"visual_prompt": "Wide aerial shot of a tropical island at sunrise, gentle waves, cinematic natural light."},
+    {"visual_prompt": "Low camera tracking along a white sand beach as palm trees move in the breeze."}
+  ]
+}
+```
+
+Create one `video.generate` node per scene. Set `prompt_from_node` to the script node ID and `scene_index` to its zero-based scene index. Connect each video node after the script node. Then add a `media.assemble` node after all video nodes; set `scene_node_ids` in the intended edit order, plus optional `audio_asset_id` and transition settings. The assembler stores a stable idempotency key per workflow execution/node so a retried Worker request can reuse the completed MP4 instead of rendering it again.
+
+The audio asset must first be uploaded to the private media service using `POST /v1/media/assets`; the returned asset ID is supplied to the assembly node. Scene order is explicit and deterministic. A script node does not automatically create arbitrary graph nodes: the workflow definition must declare the bounded scene nodes it intends to execute.
+
 ## Production requirements
 
 Use durable persistence and a queue (for example, Cloudflare Queues plus D1 metadata, or a dedicated queue service), object storage for assets, per-user ownership checks, idempotency keys, bounded retries, and observable job progress. A browser-only flow editor is not the execution engine.
