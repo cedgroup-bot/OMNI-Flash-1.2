@@ -65,9 +65,10 @@ async function handleAi(request:Request,env:Env):Promise<Response>{
 }
 
 async function handleVideo(request:Request,env:Env,user:Auth):Promise<Response>{
- const base=env.OMNI_VIDEO_URL?.replace(/\\/+$/,"");
+ const base=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
  const token=env.OMNI_VIDEO_TOKEN;
  if(!base||!token)return json({error:"OMNI Video is not connected to its private GPU service yet.",code:"VIDEO_NOT_CONFIGURED"},503);
+ if(!base.startsWith("https://"))return json({error:"OMNI_VIDEO_URL must be an HTTPS private tunnel URL."},503);
  let target:string,method=request.method,body:string|undefined;
  const create= new URL(request.url).pathname==="/api/videos";
  if(create){
@@ -81,7 +82,7 @@ async function handleVideo(request:Request,env:Env,user:Auth):Promise<Response>{
   target=base+"/v1/videos";
   body=JSON.stringify({prompt:input.prompt.trim(),...(input.seed===undefined?{}:{seed:input.seed})});
  }else{
-  const match=new URL(request.url).pathname.match(/^\\/api\\/videos\\/([A-Za-z0-9_-]{16,128})(?:\\/(content))?$/);
+  const match=new URL(request.url).pathname.match(/^\/api\/videos\/([A-Za-z0-9_-]{16,128})(?:\/(content))?$/);
   if(!match)return json({error:"Not found"},404);
   target=base+"/v1/videos/"+match[1]+(match[2]?"/content":"");
   if(method!=="GET")return json({error:"Method not allowed"},405);
