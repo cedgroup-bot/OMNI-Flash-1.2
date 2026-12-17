@@ -152,7 +152,10 @@ export default function App() {
     if(!capability){setMediaError("Generate at least one scene first to create your private media workspace.");return;}
     setMediaBusy(true);setMediaError("");
     try{
-      const response=await fetch("/api/media/assets",{method:"POST",headers:{"Content-Type":file.type,"X-OMNI-Asset-Name":file.name,"X-OMNI-Video-Token":capability},body:file});
+      const lowerName=file.name.toLowerCase();
+      const mediaType=file.type|| (lowerName.endsWith(".mp3")?"audio/mpeg":lowerName.endsWith(".wav")?"audio/wav":lowerName.endsWith(".m4a")?"audio/mp4":lowerName.endsWith(".aac")?"audio/aac":lowerName.endsWith(".ogg")?"audio/ogg":lowerName.endsWith(".flac")?"audio/flac":"");
+      if(!mediaType)throw new Error("Choose an MP3, WAV, M4A, AAC, OGG or FLAC audio file.");
+      const response=await fetch("/api/media/assets",{method:"POST",headers:{"Content-Type":mediaType,"X-OMNI-Asset-Name":file.name,"X-OMNI-Video-Token":capability},body:file});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Narration upload failed.");
       setAudioAssetId(data.id);
     }catch(error){setMediaError(error instanceof Error?error.message:"Narration upload failed.");}
