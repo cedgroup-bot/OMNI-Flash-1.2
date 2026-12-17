@@ -102,14 +102,20 @@ async function handle(request:Request,env:Env):Promise<Response>{
  }
  const flowMatch=path.match(/^\/api\/flows\/([0-9a-f-]+)(?:\/(executions|run))?$/i);
  if(flowMatch){
-  const flowId=flowMatch[1],sub=flowMatch[2]||null;
+  const flowId=flowMatch[1],sub=flowMatch[2]||null,executionId=flowMatch[3]||null;
   const flow=await env.DB.prepare("SELECT id,name,description,definition_json,version,created_at,updated_at FROM workflows WHERE id=? AND owner_uid=?").bind(flowId,user.uid).first<{id:string;name:string;description:string;definition_json:string;version:number;created_at:string;updated_at:string}>();
   if(!flow)return json({error:"Workflow not found"},404);
   if(!sub&&request.method==="GET")return json({workflow:{id:flow.id,name:flow.name,description:flow.description,definition:JSON.parse(flow.definition_json),version:flow.version,created_at:flow.created_at,updated_at:flow.updated_at}});
   if(!sub&&request.method==="DELETE"){await env.DB.prepare("DELETE FROM workflows WHERE id=? AND owner_uid=?").bind(flowId,user.uid).run();return json({deleted:true});}
-  if(sub==="executions"&&request.method==="GET"){
+  if(sub==="executions"&&request.method==="GET"&&!executionId){
    const rows=await env.DB.prepare("SELECT id,status,error_code,error_message,started_at,finished_at,created_at FROM workflow_executions WHERE workflow_id=? AND owner_uid=? ORDER BY created_at DESC LIMIT 50").bind(flowId,user.uid).all();
    return json({executions:rows.results});
+  }
+  if(sub==="executions"&&request.method==="GET"&&executionId){
+   const execution=await env.DB.prepare("SELECT id,status,input_json,output_json,error_code,error_message,started_at,finished_at,created_at FROM workflow_executions WHERE id=? AND workflow_id=? AND owner_uid=?").bind(executionId,flowId,user.uid).first<{id:string;status:string;input_json:string;output_json:string|null;error_code:string|null;error_message:string|null;started_at:string|null;finished_at:string|null;created_at:string}>();
+   if(!execution)return json({error:"Execution not found"},404);
+   const nodes=await env.DB.prepare("SELECT node_id,status,input_json,output_json,error_message,started_at,finished_at FROM workflow_node_runs WHERE execution_id=? ORDER BY started_at ASC").bind(executionId).all();
+   return json({execution:{...execution,input:JSON.parse(execution.input_json),outputs:execution.output_json?JSON.parse(execution.output_json):null},nodes:nodes.results.map((node:any)=>({...node,input:JSON.parse(node.input_json),output:node.output_json?JSON.parse(node.output_json):null}))});
   }
   if(sub==="run"&&request.method==="POST"){
    const body=await request.json().catch(()=>null) as {input?:unknown}|null;
