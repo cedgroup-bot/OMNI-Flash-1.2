@@ -1,4 +1,5 @@
 import hmac
+import json
 import os
 from typing import Any
 
@@ -17,8 +18,17 @@ app = FastAPI(title="OMNI Core Gateway", docs_url=None, redoc_url=None, openapi_
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok", "service": "omni-core-gateway"}
+async def health() -> JSONResponse:
+    if not TOKEN:
+        return JSONResponse({"status": "not_configured", "service": "omni-core-gateway"}, status_code=503)
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(3.0, connect=1.0)) as client:
+            response = await client.get(f"{MODEL_URL}/health")
+        if response.status_code >= 400:
+            raise HTTPException(status_code=503, detail="Model server is not ready.")
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Model server is not reachable.") from exc
+    return JSONResponse({"status": "ready", "service": "omni-core-gateway", "model": MODEL_NAME})
 
 
 @app.post("/v1/chat/completions")
@@ -30,15 +40,23 @@ async def chat(request: Request) -> JSONResponse:
         raise HTTPException(status_code=401, detail="Unauthorized.")
 
     length = request.headers.get("content-length")
-    if length and int(length) > MAX_REQUEST_BYTES:
-        raise HTTPException(status_code=413, detail="Request is too large.")
-    raw = await request.body()
-    if len(raw) > MAX_REQUEST_BYTES:
-        raise HTTPException(status_code=413, detail="Request is too large.")
+    if length is not None:
+        if not length.isdigit():
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header.")
+        if int(length) > MAX_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail="Request is too large.")
+
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > MAX_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail="Request is too large.")
     try:
-        payload: dict[str, Any] = await request.json()
-    except Exception as exc:
+        payload: dict[str, Any] = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as exc:
         raise HTTPException(status_code=400, detail="Invalid JSON body.") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="JSON body must be an object.")
 
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages or len(messages) > MAX_MESSAGES:
@@ -53,9 +71,15 @@ async def chat(request: Request) -> JSONResponse:
         clean_messages.append({"role": message["role"], "content": content})
 
     try:
-        max_tokens = max(32, min(int(payload.get("max_tokens", 900)), 1200))
-        temperature = max(0.0, min(float(payload.get("temperature", 0.7)), 1.2))
-    except (TypeError, ValueError) as exc:
+        raw_max_tokens = payload.get("max_tokens", 900)
+        raw_temperature = payload.get("temperature", 0.7)
+        if isinstance(raw_max_tokens, bool) or isinstance(raw_temperature, bool):
+            raise ValueError("Boolean generation setting.")
+        max_tokens = max(32, min(int(raw_max_tokens), 1200))
+        temperature = float(raw_temperature)
+        if not 0.0 <= temperature <= 1.2:
+            raise ValueError("Temperature out of range.")
+    except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=400, detail="Invalid generation settings.") from exc
 
     body = {
@@ -85,4 +109,6 @@ async def chat(request: Request) -> JSONResponse:
         result = upstream.json()
     except ValueError as exc:
         raise HTTPException(status_code=502, detail="OMNI model returned an invalid response.") from exc
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="OMNI model returned an invalid response.")
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
