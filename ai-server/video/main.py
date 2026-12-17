@@ -2,6 +2,8 @@ import hmac
 import logging
 import os
 import secrets
+import mimetypes
+import re
 import sqlite3
 import threading
 import time
@@ -15,6 +17,7 @@ from diffusers.utils import export_to_video
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from media_engine import MediaError, assemble_mp4, inspect_media, new_output_path
 
 TOKEN = os.environ.get("OMNI_VIDEO_TOKEN", "")
 MODEL_ID = os.environ.get("OMNI_VIDEO_MODEL", "Wan-AI/Wan2.1-T2V-1.3B-Diffusers")
@@ -103,6 +106,21 @@ def initialize() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_video_jobs_retention ON video_jobs(status, updated_at)"
         )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS media_assets (
+                id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, filename TEXT NOT NULL,
+                media_type TEXT NOT NULL, path TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_media_assets_owner ON media_assets(owner_id, created_at)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS media_outputs (
+                id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, path TEXT NOT NULL,
+                metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_media_outputs_owner ON media_outputs(owner_id, created_at)")
 
 
 def cleanup_expired_jobs() -> int:
@@ -420,6 +438,201 @@ async def video_content(
     if path.parent != OUTPUT_DIR.resolve() or not path.is_file():
         raise HTTPException(status_code=404, detail="Video file not found.")
     return FileResponse(path, media_type="video/mp4", filename=f"omni-{job_id}.mp4",
+                        headers={"Cache-Control": "private, no-store"})
+
+
+def _owned_video_path(job_id: str, owner_id: str) -> Path:
+    with db() as conn:
+        row = conn.execute(
+            "SELECT status, output_path FROM video_jobs WHERE id=? AND owner_id=?",
+            (job_id, owner_id),
+        ).fetchone()
+    if row is None or row["status"] != "succeeded" or not row["output_path"]:
+        raise HTTPException(status_code=404, detail="Completed source video not found.")
+    path = Path(row["output_path"]).resolve()
+    if path.parent != OUTPUT_DIR.resolve() or not path.is_file():
+        raise HTTPException(status_code=404, detail="Source video file not found.")
+    return path
+
+
+def _owned_audio_path(asset_id: str, owner_id: str) -> Path:
+    with db() as conn:
+        row = conn.execute(
+            "SELECT path FROM media_assets WHERE id=? AND owner_id=?",
+            (asset_id, owner_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Audio asset not found.")
+    path = Path(row["path"]).resolve()
+    asset_root = (OUTPUT_DIR / "assets").resolve()
+    if path.parent != asset_root or not path.is_file():
+        raise HTTPException(status_code=404, detail="Audio asset file not found.")
+    return path
+
+
+@app.post("/v1/media/assets", status_code=201)
+async def upload_media_asset(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_omni_user_id: str | None = Header(default=None),
+    x_omni_asset_name: str | None = Header(default=None),
+) -> JSONResponse:
+    owner = require_auth(authorization, x_omni_user_id)
+    content_type = (request.headers.get("content-type") or "").split(";")[0].lower()
+    extensions = {
+        "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/wav": ".wav",
+        "audio/x-wav": ".wav", "audio/mp4": ".m4a", "audio/aac": ".aac",
+        "audio/ogg": ".ogg", "audio/flac": ".flac",
+    }
+    extension = extensions.get(content_type)
+    if not extension:
+        raise HTTPException(status_code=415, detail="Supported audio formats: MP3, WAV, M4A, AAC, OGG and FLAC.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > 50 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Audio asset exceeds the 50 MB upload limit.")
+    if len(raw) < 16:
+        raise HTTPException(status_code=400, detail="Audio asset is empty or incomplete.")
+    signature_ok = (
+        (extension == ".wav" and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE")
+        or (extension == ".mp3" and (raw[:3] == b"ID3" or raw[0] == 0xFF and raw[1] & 0xE0 == 0xE0))
+        or (extension == ".m4a" and raw[4:8] == b"ftyp")
+        or (extension == ".ogg" and raw[:4] == b"OggS")
+        or (extension == ".aac" and raw[0] == 0xFF and raw[1] & 0xF6 == 0xF0)
+        or (extension == ".flac" and raw[:4] == b"fLaC")
+    )
+    if not signature_ok:
+        raise HTTPException(status_code=400, detail="Audio file signature does not match its declared format.")
+    asset_id = secrets.token_hex(16)
+    asset_root = OUTPUT_DIR / "assets"
+    asset_root.mkdir(parents=True, exist_ok=True)
+    destination = asset_root / (asset_id + extension)
+    temporary = destination.with_suffix(destination.suffix + ".partial")
+    try:
+        temporary.write_bytes(raw)
+        os.replace(temporary, destination)
+        inspect_media(destination)
+    except MediaError as exc:
+        temporary.unlink(missing_ok=True)
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        destination.unlink(missing_ok=True)
+        raise
+    filename = (x_omni_asset_name or ("narration" + extension)).strip()[:120]
+    now = int(time.time())
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO media_assets(id,owner_id,filename,media_type,path,size_bytes,created_at) VALUES(?,?,?,?,?,?,?)",
+            (asset_id, owner, filename, content_type, str(destination), len(raw), now),
+        )
+    return JSONResponse({"id": asset_id, "filename": filename, "media_type": content_type,
+                         "size_bytes": len(raw), "status": "stored"}, status_code=201,
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/v1/media/inspect")
+async def inspect_media_request(
+    payload: dict[str, Any],
+    authorization: str | None = Header(default=None),
+    x_omni_user_id: str | None = Header(default=None),
+) -> JSONResponse:
+    owner = require_auth(authorization, x_omni_user_id)
+    if isinstance(payload.get("video_job_id"), str):
+        path = _owned_video_path(payload["video_job_id"], owner)
+    elif isinstance(payload.get("audio_asset_id"), str):
+        path = _owned_audio_path(payload["audio_asset_id"], owner)
+    else:
+        raise HTTPException(status_code=400, detail="Provide video_job_id or audio_asset_id.")
+    try:
+        return JSONResponse({"metadata": inspect_media(path)}, headers={"Cache-Control": "no-store"})
+    except MediaError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/v1/media/assemble", status_code=201)
+async def assemble_media_request(
+    payload: dict[str, Any],
+    authorization: str | None = Header(default=None),
+    x_omni_user_id: str | None = Header(default=None),
+) -> JSONResponse:
+    owner = require_auth(authorization, x_omni_user_id)
+    scenes = payload.get("scenes")
+    if not isinstance(scenes, list) or not 1 <= len(scenes) <= 20:
+        raise HTTPException(status_code=400, detail="Provide between 1 and 20 scenes.")
+    resolved = []
+    for index, scene in enumerate(scenes):
+        if not isinstance(scene, dict) or not isinstance(scene.get("video_job_id"), str):
+            raise HTTPException(status_code=400, detail=f"Scene {index + 1} requires a video_job_id.")
+        resolved.append({
+            "path": _owned_video_path(scene["video_job_id"], owner),
+            "duration_seconds": scene.get("duration_seconds"),
+        })
+    audio_path = None
+    audio_asset_id = payload.get("audio_asset_id")
+    if audio_asset_id is not None:
+        if not isinstance(audio_asset_id, str):
+            raise HTTPException(status_code=400, detail="audio_asset_id must be a string.")
+        audio_path = _owned_audio_path(audio_asset_id, owner)
+    output_dir = OUTPUT_DIR / "assembled"
+    output_path = new_output_path(output_dir)
+    try:
+        metadata = assemble_mp4(
+            resolved, output_path, audio_path,
+            width=payload.get("width", 1280), height=payload.get("height", 720),
+            fps=payload.get("fps", 30), transition=payload.get("transition", "fade"),
+            transition_seconds=payload.get("transition_seconds", 0.5),
+        )
+    except MediaError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    output_id = metadata["id"]
+    now = int(time.time())
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO media_outputs(id,owner_id,path,metadata_json,created_at) VALUES(?,?,?,?,?)",
+            (output_id, owner, str(output_path), __import__("json").dumps(metadata), now),
+        )
+    return JSONResponse({"output": {**metadata, "content_url": f"/v1/media/outputs/{output_id}/content"}},
+                        status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/v1/media/outputs/{output_id}")
+async def get_media_output(
+    output_id: str,
+    authorization: str | None = Header(default=None),
+    x_omni_user_id: str | None = Header(default=None),
+) -> JSONResponse:
+    owner = require_auth(authorization, x_omni_user_id)
+    with db() as conn:
+        row = conn.execute(
+            "SELECT metadata_json FROM media_outputs WHERE id=? AND owner_id=?",
+            (output_id, owner),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Assembled media output not found.")
+    return JSONResponse({"output": json.loads(row["metadata_json"])}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/v1/media/outputs/{output_id}/content")
+async def get_media_output_content(
+    output_id: str,
+    authorization: str | None = Header(default=None),
+    x_omni_user_id: str | None = Header(default=None),
+) -> FileResponse:
+    owner = require_auth(authorization, x_omni_user_id)
+    with db() as conn:
+        row = conn.execute(
+            "SELECT path FROM media_outputs WHERE id=? AND owner_id=?",
+            (output_id, owner),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Assembled media output not found.")
+    path = Path(row["path"]).resolve()
+    if path.parent != (OUTPUT_DIR / "assembled").resolve() or not path.is_file():
+        raise HTTPException(status_code=404, detail="Assembled MP4 file not found.")
+    return FileResponse(path, media_type="video/mp4", filename=f"omni-{output_id}.mp4",
                         headers={"Cache-Control": "private, no-store"})
 
 
