@@ -61,7 +61,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
  const outputs = JSON.parse(job.outputs_json || "{}") as Record<string, unknown>;
  const definition = JSON.parse(workflow.definition_json) as {nodes:QueueNode[];edges:QueueEdge[]};
  const ordered = topologicalOrder(definition.nodes, definition.edges);
- if (!ordered || ordered.some(node => !["llm.generate","video.generate"].includes(node.type))) {
+ if (!ordered || ordered.some(node => !["llm.generate","video.generate","media.inspect","media.assemble"].includes(node.type))) {
   await env.DB.prepare(`UPDATE workflow_executions SET status='failed',error_code='NODE_SERVICE_UNAVAILABLE',error_message='This queue worker supports llm.generate and video.generate nodes only.',finished_at=${stamp},claimed_at=NULL WHERE id=?`).bind(job.id).run();
   return;
  }
@@ -76,7 +76,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
  }
  const node = ordered[job.node_index];
  const prompt = node.config?.prompt;
- if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 12000) {
+ if (["llm.generate","video.generate"].includes(node.type) && (typeof prompt !== "string" || !prompt.trim() || prompt.length > 12000)) {
   await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Node " + node.id + " requires a prompt of 1–12,000 characters.", false);
   return;
  }
@@ -167,6 +167,83 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   await env.DB.prepare(`UPDATE workflow_executions SET status=?,node_index=?,outputs_json=?,output_json=?,attempt_count=0,claimed_at=NULL,next_attempt_at=${stamp},error_code=NULL,error_message=NULL,last_error=NULL,finished_at=CASE WHEN ? THEN ${stamp} ELSE NULL END WHERE id=? AND status='running'`)
    .bind(videoComplete?"succeeded":"queued",nextVideoIndex,JSON.stringify(outputs),videoComplete?JSON.stringify(outputs):null,videoComplete?1:0,job.id).run();
   return;
+ }
+
+ if (node.type === "media.inspect" || node.type === "media.assemble") {
+  const mediaBase = env.OMNI_VIDEO_URL?.replace(/\\/+$/, "");
+  if (!mediaBase || !env.OMNI_VIDEO_TOKEN || !mediaBase.startsWith("https://")) {
+   await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Private OMNI Media service is not configured.", false);
+   return;
+  }
+  const config = node.config || {};
+  let endpoint: string;
+  let mediaPayload: Record<string, unknown>;
+  if (node.type === "media.inspect") {
+   const sourceNodeId = config.video_node_id;
+   const sourceOutput = typeof sourceNodeId === "string" ? outputs[sourceNodeId] as {video_job_id?:unknown} | undefined : undefined;
+   const videoJobId = typeof config.video_job_id === "string" ? config.video_job_id : sourceOutput?.video_job_id;
+   if (typeof videoJobId === "string" && videoJobId) mediaPayload = {video_job_id: videoJobId};
+   else if (typeof config.audio_asset_id === "string") mediaPayload = {audio_asset_id: config.audio_asset_id};
+   else {
+    await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "media.inspect requires a prior video_node_id, video_job_id, or audio_asset_id.", false);
+    return;
+   }
+   endpoint = "/v1/media/inspect";
+  } else {
+   const sceneNodeIds = Array.isArray(config.scene_node_ids) ? config.scene_node_ids : ordered.slice(0, job.node_index).filter(item => item.type === "video.generate").map(item => item.id);
+   const scenes = sceneNodeIds.map((sourceId) => {
+    const source = typeof sourceId === "string" ? outputs[sourceId] as {video_job_id?:unknown} | undefined : undefined;
+    return source && typeof source.video_job_id === "string" ? {video_job_id: source.video_job_id} : null;
+   }).filter((item): item is {video_job_id:string} => item !== null);
+   if (!scenes.length || scenes.length !== sceneNodeIds.length) {
+    await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "media.assemble requires completed video nodes in scene_node_ids.", false);
+    return;
+   }
+   mediaPayload = {
+    scenes,
+    ...(typeof config.audio_asset_id === "string" ? {audio_asset_id:config.audio_asset_id} : {}),
+    ...(typeof config.width === "number" ? {width:config.width} : {}),
+    ...(typeof config.height === "number" ? {height:config.height} : {}),
+    ...(typeof config.fps === "number" ? {fps:config.fps} : {}),
+    ...(typeof config.transition === "string" ? {transition:config.transition} : {}),
+    ...(typeof config.transition_seconds === "number" ? {transition_seconds:config.transition_seconds} : {}),
+   };
+   endpoint = "/v1/media/assemble";
+  }
+  try {
+   const response = await fetch(mediaBase + endpoint, {
+    method:"POST",
+    headers:{"Authorization":"Bearer " + env.OMNI_VIDEO_TOKEN,"X-OMNI-User-ID":job.owner_uid,"Content-Type":"application/json"},
+    signal:AbortSignal.timeout(120000),
+    body:JSON.stringify(mediaPayload)
+   });
+   if (!response.ok) {
+    await retryOrFail(env, {...job,definition_json:workflow.definition_json},
+     "OMNI Media service returned HTTP " + response.status + " for node " + node.id + ".",
+     response.status===429 || response.status>=500);
+    return;
+   }
+   const responseBody = await response.json() as {metadata?:unknown;output?:unknown};
+   const nodeOutput = node.type === "media.inspect" ? responseBody.metadata : responseBody.output;
+   if (!nodeOutput || typeof nodeOutput !== "object") {
+    await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "OMNI Media service returned invalid metadata for node " + node.id + ".", false);
+    return;
+   }
+   outputs[node.id] = nodeOutput;
+   await env.DB.prepare(`INSERT INTO workflow_node_runs(id,execution_id,node_id,status,input_json,output_json)
+    VALUES(?,?,?,'succeeded',?,?) ON CONFLICT(execution_id,node_id) DO UPDATE SET
+    status='succeeded',input_json=excluded.input_json,output_json=excluded.output_json,error_message=NULL,finished_at=${stamp}`)
+    .bind(crypto.randomUUID(),job.id,node.id,JSON.stringify(mediaPayload),JSON.stringify(nodeOutput)).run();
+   const nextIndex = job.node_index + 1;
+   const complete = nextIndex >= ordered.length;
+   await env.DB.prepare(`UPDATE workflow_executions SET status=?,node_index=?,outputs_json=?,output_json=?,attempt_count=0,claimed_at=NULL,next_attempt_at=${stamp},error_code=NULL,error_message=NULL,last_error=NULL,finished_at=CASE WHEN ? THEN ${stamp} ELSE NULL END WHERE id=? AND status='running'`)
+    .bind(complete?"succeeded":"queued",nextIndex,JSON.stringify(outputs),complete?JSON.stringify(outputs):null,complete?1:0,job.id).run();
+   return;
+  } catch (error) {
+   const message = error instanceof Error ? error.message : "OMNI Media request failed.";
+   await retryOrFail(env, {...job,definition_json:workflow.definition_json}, message, true);
+   return;
+  }
  }
 
  const baseUrl = env.OMNI_INFERENCE_URL?.replace(/\/+$/, "");
