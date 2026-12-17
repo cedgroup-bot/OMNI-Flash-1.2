@@ -129,6 +129,50 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
  }
 }
 
+async function handleMedia(request:Request,env:Env,user:Auth):Promise<Response>{
+ const base=env.OMNI_VIDEO_URL?.replace(/\\/+$/,"");
+ const token=env.OMNI_VIDEO_TOKEN;
+ if(!base||!token||!base.startsWith("https://"))return json({error:"Private OMNI Media service is not configured."},503);
+ const path=new URL(request.url).pathname;
+ let target:string,method=request.method,body:ArrayBuffer|string|undefined;
+ const headers:Record<string,string>={"Authorization":"Bearer "+token,"X-OMNI-User-ID":user.uid};
+ if(path==="/api/media/assets"&&method==="POST"){
+  const length=Number(request.headers.get("content-length")||0);
+  if(length>50*1024*1024)return json({error:"Audio asset exceeds the 50 MB upload limit."},413);
+  body=await request.arrayBuffer();
+  if(body.byteLength>50*1024*1024)return json({error:"Audio asset exceeds the 50 MB upload limit."},413);
+  const contentType=request.headers.get("content-type")||"";
+  const assetName=request.headers.get("X-OMNI-Asset-Name")||"narration";
+  if(!contentType.startsWith("audio/"))return json({error:"An audio content type is required."},415);
+  headers["Content-Type"]=contentType;
+  headers["X-OMNI-Asset-Name"]=assetName.slice(0,120);
+  target=base+"/v1/media/assets";
+ }else if((path==="/api/media/inspect"||path==="/api/media/assemble")&&method==="POST"){
+  const raw=await request.text();
+  if(raw.length>65536)return json({error:"Media request exceeds 64 KB."},413);
+  try{JSON.parse(raw);}catch{return json({error:"Invalid JSON request."},400);}
+  headers["Content-Type"]="application/json";
+  body=raw;
+  target=base+(path==="/api/media/inspect"?"/v1/media/inspect":"/v1/media/assemble");
+ }else{
+  const match=path.match(/^\\/api\\/media\\/outputs\\/([a-f0-9]{32})(?:\\/(content))?$/i);
+  if(!match||method!=="GET")return json({error:"Not found"},404);
+  target=base+"/v1/media/outputs/"+encodeURIComponent(match[1])+(match[2]?"/content":"");
+ }
+ try{
+  const upstream=await fetch(target,{method,headers,...(body===undefined?{}:{body}),signal:AbortSignal.timeout(120000)});
+  if(!upstream.ok){
+   const status=upstream.status===404?404:upstream.status===409?409:upstream.status===413?413:upstream.status===415?415:upstream.status===422?422:upstream.status===503?503:502;
+   return json({error:upstream.status===404?"Media asset or output not found.":upstream.status===409?"Media output is not ready.":"OMNI Media service could not complete the request."},status);
+  }
+  if(path.endsWith("/content"))return new Response(upstream.body,{status:200,headers:{"Content-Type":"video/mp4","Content-Disposition":'attachment; filename="omni-final.mp4"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  return new Response(upstream.body,{status:upstream.status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
+ }catch(error){
+  console.error("OMNI media request failed",error);
+  return json({error:"OMNI Media service is unreachable."},502);
+ }
+}
+
 async function handle(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url),path=url.pathname;
  if(path==="/api/health"&&request.method==="GET")return json({status:"ok",service:"omni-flash-12",timestamp:new Date().toISOString()});
@@ -137,6 +181,11 @@ async function handle(request:Request,env:Env):Promise<Response>{
  if(!path.startsWith("/api/"))return env.ASSETS.fetch(request);
  if(path==="/api/videos"&&request.method==="POST")return handleVideo(request,env);
  if(path.startsWith("/api/videos/"))return handleVideo(request,env);
+ if(path.startsWith("/api/media/")){
+  const mediaUser=await authenticate(request,env);
+  if(!mediaUser)return json({error:"Authentication required"},401);
+  return handleMedia(request,env,mediaUser);
+ }
  const user=await authenticate(request,env);if(!user)return json({error:"Authentication required"},401);
  await ensureProfile(env,user);
 
