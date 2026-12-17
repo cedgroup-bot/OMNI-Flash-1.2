@@ -218,6 +218,7 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
    }
    mediaPayload = {
     scenes,
+    idempotency_key:job.id + ":" + node.id,
     ...(typeof config.audio_asset_id === "string" ? {audio_asset_id:config.audio_asset_id} : {}),
     ...(typeof config.width === "number" ? {width:config.width} : {}),
     ...(typeof config.height === "number" ? {height:config.height} : {}),
