@@ -178,7 +178,7 @@ async function handle(request:Request,env:Env):Promise<Response>{
   if(!node||node.status!=="succeeded"||!node.output_json)return json({error:"Video output is not ready"},409);
   let output:{video_job_id?:unknown;media_output_id?:unknown};
   try{output=JSON.parse(node.output_json) as {video_job_id?:unknown;media_output_id?:unknown};}catch{return json({error:"Media output metadata is invalid"},500);}
-  const videoBase=env.OMNI_VIDEO_URL?.replace(/\\/+$/,"");
+  const videoBase=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
   if(!videoBase||!env.OMNI_VIDEO_TOKEN||!videoBase.startsWith("https://"))return json({error:"Private OMNI Media service is not configured"},503);
   let mediaTarget:string;
   if(typeof output.media_output_id==="string"&&output.media_output_id){
