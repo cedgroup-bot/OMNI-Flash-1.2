@@ -4,78 +4,85 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0f17">
-<meta name="description" content="Create AI videos with Puter.js. No developer API key required.">
+<meta name="description" content="Generate real AI videos with Puter.js.">
 <title>OMNI Flash 1.2 — AI Video Studio</title>
 <script src="https://js.puter.com/v2/"></script>
 <style>
-:root{color-scheme:dark;--bg:#0b0f17;--card:#131a26;--border:#243044;--text:#e8eef7;--muted:#93a3bd;--accent:#4f8cff;--accent-hover:#3b78eb;--danger:#ff7187;--success:#63ddb0}
+:root{color-scheme:dark;--bg:#0b0f17;--card:#131a26;--border:#243044;--text:#e8eef7;--muted:#93a3bd;--accent:#4f8cff;--danger:#ff7187;--success:#63ddb0}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 75% -15%,#1d3156 0,transparent 42%),var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:22px 14px}
 button,textarea,select{font:inherit}.app{width:100%;max-width:900px;margin:auto;display:grid;gap:16px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:5px 2px 13px;border-bottom:1px solid var(--border)}.brand{display:flex;align-items:center;gap:11px}.logo{width:39px;height:39px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#8cb6ff,#6c83e8);color:#09111d;font-weight:900;font-size:18px}.brand h1{font-size:16px;margin:0}.muted{color:var(--muted);font-size:11px}.badge{font-size:11px;padding:5px 10px;border:1px solid #4f8cff55;border-radius:30px;background:#4f8cff1c;color:#a9c8ff}
-.card{background:linear-gradient(160deg,#151e2c,#111824);border:1px solid var(--border);border-radius:14px;padding:17px;display:grid;gap:14px;min-width:0}.head{display:flex;align-items:center;justify-content:space-between;gap:10px}.head h2{font-size:14px;margin:0}.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:7px}.field textarea,.field select{width:100%;background:#0d131d;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:11px 12px;outline:none}.field textarea{min-height:115px;resize:vertical;line-height:1.5}.field textarea:focus,.field select:focus{border-color:var(--accent)}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.toggle{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 12px;background:#0d131d;border:1px solid var(--border);border-radius:10px}.toggle b,.toggle small{display:block}.toggle b{font-size:12px;font-weight:600}.toggle small{font-size:10px;color:var(--muted);margin-top:3px}.toggle input{width:18px;height:18px;accent-color:var(--accent)}.actions{display:flex;gap:9px;flex-wrap:wrap}.btn{border:1px solid var(--border);border-radius:9px;padding:10px 15px;background:#1d2738;color:var(--text);font-weight:650;font-size:12px;cursor:pointer}.btn.primary{flex:1;background:var(--accent);border-color:var(--accent);color:white}.btn.primary:hover:not(:disabled){background:var(--accent-hover)}.btn:hover:not(:disabled){border-color:#6e9fff}.btn:disabled{opacity:.5;cursor:not-allowed}.status{font-size:12px;color:var(--muted);min-height:19px;overflow-wrap:anywhere}.status.error{color:var(--danger)}.status.ok{color:var(--success)}.player{display:none;gap:12px}.player.show{display:grid}.video-box{min-height:180px;background:#05080d;border:1px solid var(--border);border-radius:10px;overflow:hidden}.video-box video{display:block;width:100%;max-height:560px;background:#000}.hint{font-size:10px;color:var(--muted);line-height:1.5}.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#65758d;font-size:10px;padding:2px 3px 10px}
-@media(max-width:600px){body{padding:14px 10px}.card{padding:13px}.grid{grid-template-columns:1fr}.top{align-items:flex-start}.badge{font-size:10px}.actions .btn{flex:1}}
+.card{background:linear-gradient(160deg,#151e2c,#111824);border:1px solid var(--border);border-radius:14px;padding:17px;display:grid;gap:14px;min-width:0}.head{display:flex;align-items:center;justify-content:space-between;gap:10px}.head h2{font-size:14px;margin:0}.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:7px}.field textarea,.field select{width:100%;background:#0d131d;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:11px 12px;outline:none}.field textarea{min-height:115px;resize:vertical;line-height:1.5}.field textarea:focus,.field select:focus{border-color:var(--accent)}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.actions{display:flex;gap:9px;flex-wrap:wrap}.btn{border:1px solid var(--border);border-radius:9px;padding:10px 15px;background:#1d2738;color:var(--text);font-weight:650;font-size:12px;cursor:pointer}.btn.primary{flex:1;background:var(--accent);border-color:var(--accent);color:white}.btn:disabled{opacity:.5;cursor:not-allowed}.status{font-size:12px;color:var(--muted);min-height:19px;overflow-wrap:anywhere}.status.error{color:var(--danger)}.status.ok{color:var(--success)}.player{display:none;gap:12px}.player.show{display:grid}.video-box{min-height:180px;background:#05080d;border:1px solid var(--border);border-radius:10px;overflow:hidden}.video-box video{display:block;width:100%;max-height:560px;background:#000}.hint{font-size:10px;color:var(--muted);line-height:1.5}.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#65758d;font-size:10px;padding:2px 3px 10px}
+@media(max-width:600px){body{padding:14px 10px}.card{padding:13px}.grid{grid-template-columns:1fr}.top{align-items:flex-start}.actions .btn{flex:1}}
 </style>
 </head>
 <body>
 <div class="app">
-<header class="top"><div class="brand"><div class="logo">O</div><div><h1>OMNI Flash · AI Video Studio</h1><div class="muted">Video generation powered by Puter.js</div></div></div><span class="badge">No developer API key</span></header>
+<header class="top"><div class="brand"><div class="logo">O</div><div><h1>OMNI Flash · AI Video Studio</h1><div class="muted">Real video generation powered by Puter.js</div></div></div><span class="badge">Live generation · No developer key</span></header>
 <section class="card">
 <div class="head"><h2>01 · Describe your video</h2><span class="muted">Text to video</span></div>
-<div class="field"><label for="prompt">Video prompt</label><textarea id="prompt" maxlength="4000" placeholder="Describe the scene, subject, action, camera movement, lighting, visual style and audio… e.g. A cinematic vertical shot of ocean waves at dusk beneath a warm glowing pier lamp."></textarea></div>
+<div class="field"><label for="prompt">Video prompt</label><textarea id="prompt" maxlength="4000" placeholder="Describe the subject, movement, camera work, lighting, atmosphere and visual style…"></textarea></div>
 <div class="grid">
-<div class="field"><label for="model">Video model</label><select id="model"><option value="wan-ai/wan2.7-t2v">Wan 2.7 (Default)</option><option value="vidu/vidu-q3-turbo">Vidu Q3 Turbo</option><option value="vidu/vidu-q3">Vidu Q3</option><option value="vidu/vidu-q1">Vidu Q1</option></select></div>
+<div class="field"><label for="model">Video model</label><select id="model"><option value="wan-ai/wan2.7-t2v">Wan 2.7 · Recommended</option><option value="vidu/vidu-q3-turbo">Vidu Q3 Turbo</option><option value="vidu/vidu-q3">Vidu Q3</option><option value="vidu/vidu-q1">Vidu Q1</option></select></div>
 <div class="field"><label for="duration">Duration</label><select id="duration"><option value="5" selected>5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option></select></div>
 <div class="field"><label for="ratio">Aspect ratio</label><select id="ratio"><option value="9:16" selected>9:16 · Vertical</option><option value="16:9">16:9 · Landscape</option></select></div>
 </div>
-<div class="toggle"><div><b>Test mode</b><small>Uses Puter's test mode instead of a real generation.</small></div><input type="checkbox" id="testMode" checked></div>
-<div class="actions"><button id="generateBtn" class="btn primary">Generate video</button><button id="clearBtn" class="btn">Clear</button></div>
-<div id="status" class="status" role="status" aria-live="polite">Ready. Sign in to your Puter account when prompted to generate a real video.</div>
+<div class="actions"><button id="generateBtn" class="btn primary">Generate real video</button><button id="clearBtn" class="btn">Clear</button></div>
+<div id="status" class="status" role="status" aria-live="polite">Ready. Sign in to your Puter account when prompted. Real generation may use your AI credits.</div>
 </section>
 <section id="playerWrap" class="card player">
-<div class="head"><h2>02 · Video output</h2><span class="muted">Preview</span></div>
+<div class="head"><h2>02 · Generated video</h2><span class="muted">Real output</span></div>
 <div id="videoContainer" class="video-box"></div>
 <div class="actions"><button id="downloadBtn" class="btn" disabled>Download video</button></div>
-<p class="hint">Real generations use Puter's user-pays model. Each visitor uses their own Puter account and applicable allowance. Model availability, account eligibility and usage limits are controlled by Puter.</p>
+<p class="hint">Each visitor generates using their own Puter account. Usage is subject to Puter's current model availability, credit balance, pricing and limits. Generation can take several minutes.</p>
 </section>
-<footer class="foot"><span>OMNI FLASH 1.2</span><span>Standalone browser-based generation; no project provider secrets.</span></footer>
+<footer class="foot"><span>OMNI FLASH 1.2</span><span>Live provider requests · No sample-video mode</span></footer>
 </div>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const promptEl=$("prompt"),modelEl=$("model"),durationEl=$("duration"),ratioEl=$("ratio"),testModeEl=$("testMode");
+const promptEl=$("prompt"),modelEl=$("model"),durationEl=$("duration"),ratioEl=$("ratio");
 const generateBtn=$("generateBtn"),clearBtn=$("clearBtn"),statusEl=$("status"),playerWrap=$("playerWrap"),videoContainer=$("videoContainer"),downloadBtn=$("downloadBtn");
 let currentVideoSrc="",timerId=null,startedAt=0;
 function setStatus(message,type=""){statusEl.textContent=message;statusEl.className="status"+(type?" "+type:"")}
 function stopTimer(){if(timerId!==null){clearInterval(timerId);timerId=null}}
-function startTimer(){startedAt=Date.now();stopTimer();timerId=setInterval(()=>setStatus("Generating video… "+Math.floor((Date.now()-startedAt)/1000)+"s elapsed"),1000)}
+function startTimer(){startedAt=Date.now();stopTimer();timerId=setInterval(()=>setStatus("Real generation in progress… "+Math.floor((Date.now()-startedAt)/1000)+"s elapsed. Keep this page open."),1000)}
 function clearOutput(){videoContainer.replaceChildren();currentVideoSrc="";playerWrap.classList.remove("show");downloadBtn.disabled=true}
+function generationOptions(model,seconds,ratio){
+ const portrait=ratio==="9:16";
+ const dimensions=portrait?{width:720,height:1280}:{width:1280,height:720};
+ if(model==="vidu/vidu-q1")return {model,seconds:5,size:portrait?"1080x1920":"1920x1080"};
+ if(model==="wan-ai/wan2.7-t2v")return {model,seconds,size:"720P",...dimensions,generate_audio:true};
+ return {model,seconds,...dimensions};
+}
 generateBtn.addEventListener("click",async()=>{
  const rawPrompt=promptEl.value.trim();
  if(!rawPrompt){setStatus("Enter a video prompt first.","error");promptEl.focus();return}
  if(!window.puter?.ai?.txt2vid){setStatus("Puter.js did not load. Check your connection and refresh the page.","error");return}
- const isTest=testModeEl.checked;
- const fullPrompt=ratioEl.value+" aspect ratio. "+rawPrompt;
- const options={model:modelEl.value,seconds:Number(durationEl.value),aspect_ratio:ratioEl.value};
- generateBtn.disabled=true;downloadBtn.disabled=true;clearOutput();startTimer();setStatus("Starting "+(isTest?"test":"real")+" video generation…");
+ const model=modelEl.value,seconds=Number(durationEl.value),ratio=ratioEl.value;
+ const options=generationOptions(model,seconds,ratio);
+ const fullPrompt=ratio+" aspect ratio. "+rawPrompt;
+ generateBtn.disabled=true;downloadBtn.disabled=true;clearOutput();startTimer();setStatus("Submitting a real "+model+" generation request…");
  try{
-  const videoEl=isTest?await puter.ai.txt2vid(fullPrompt,true):await puter.ai.txt2vid(fullPrompt,options);
+  const videoEl=await puter.ai.txt2vid(fullPrompt,options);
   stopTimer();
-  if(!(videoEl instanceof HTMLVideoElement))throw new Error("Puter did not return a video element.");
+  if(!(videoEl instanceof HTMLVideoElement))throw new Error("Puter did not return a playable video element.");
   videoEl.controls=true;videoEl.playsInline=true;videoEl.preload="metadata";videoEl.style.width="100%";
   videoContainer.replaceChildren(videoEl);
   currentVideoSrc=videoEl.currentSrc||videoEl.src||"";
   playerWrap.classList.add("show");
   downloadBtn.disabled=!currentVideoSrc;
-  setStatus(isTest?"Test-mode video is ready. No real generation was requested.":"Video generation completed.","ok");
+  setStatus("Real video generation completed successfully.","ok");
  }catch(error){
   stopTimer();
-  setStatus("Generation failed: "+(error instanceof Error?error.message:String(error)),"error");
+  const message=error instanceof Error?error.message:String(error);
+  setStatus("Real generation failed: "+message,"error");
  }finally{generateBtn.disabled=false}
 });
 downloadBtn.addEventListener("click",()=>{
- if(!currentVideoSrc){setStatus("No downloadable video is available.","error");return}
+ if(!currentVideoSrc){setStatus("No downloadable video URL is available.","error");return}
  const link=document.createElement("a");link.href=currentVideoSrc;link.download="omni-ai-video-"+Date.now()+".mp4";link.rel="noopener";document.body.append(link);link.click();link.remove();
 });
-clearBtn.addEventListener("click",()=>{stopTimer();clearOutput();promptEl.value="";setStatus("Ready. Add a prompt to start again.");});
+clearBtn.addEventListener("click",()=>{stopTimer();clearOutput();promptEl.value="";setStatus("Ready. Add a prompt to start a real generation.");});
 window.addEventListener("beforeunload",stopTimer);
 </script>
 </body>
