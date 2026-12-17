@@ -47,7 +47,7 @@ async function retryOrFail(env: QueueEnv, job: QueueJob, message: string, retrya
 }
 export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
  // Recover only leases older than five minutes; an active invocation has a shorter fetch timeout.
- await env.DB.prepare(`UPDATE workflow_executions SET status=CASE WHEN attempt_count < max_attempts THEN 'queued' ELSE 'failed' END,claimed_at=NULL,next_attempt_at=${stamp},error_code=CASE WHEN attempt_count < max_attempts THEN error_code ELSE 'WORKER_LEASE_EXPIRED' END,error_message=CASE WHEN attempt_count < max_attempts THEN error_message ELSE 'Worker lease expired after repeated attempts.' END,finished_at=CASE WHEN attempt_count < max_attempts THEN NULL ELSE ${stamp} END WHERE status='running' AND claimed_at < datetime('now','-5 minutes')`).run();
+ await env.DB.prepare(`UPDATE workflow_executions SET status=CASE WHEN attempt_count < max_attempts THEN 'queued' ELSE 'failed' END,claimed_at=NULL,next_attempt_at=${stamp},error_code=CASE WHEN attempt_count < max_attempts THEN error_code ELSE 'WORKER_LEASE_EXPIRED' END,error_message=CASE WHEN attempt_count < max_attempts THEN error_message ELSE 'Worker lease expired after repeated attempts.' END,finished_at=CASE WHEN attempt_count < max_attempts THEN NULL ELSE ${stamp} END WHERE status='running' AND claimed_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes')`).run();
  const job = await env.DB.prepare(`UPDATE workflow_executions SET status='running',claimed_at=${stamp},attempt_count=attempt_count+1,started_at=COALESCE(started_at,${stamp}) WHERE id=(SELECT id FROM workflow_executions WHERE status='queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ${stamp}) ORDER BY created_at LIMIT 1) AND status='queued' RETURNING id,workflow_id,owner_uid,input_json,node_index,outputs_json,cancel_requested,attempt_count,max_attempts`).first<Omit<QueueJob,"definition_json">>();
  if (!job) return;
  const workflow = await env.DB.prepare("SELECT definition_json FROM workflows WHERE id=? AND owner_uid=?").bind(job.workflow_id, job.owner_uid).first<{definition_json:string}>();
@@ -99,6 +99,12 @@ export async function processWorkflowQueue(env: QueueEnv): Promise<void> {
   if (!upstream.ok) {
    const retryable = upstream.status === 429 || upstream.status >= 500;
    await retryOrFail(env, {...job,definition_json:workflow.definition_json}, "Inference service returned HTTP " + upstream.status + " for node " + node.id + ".", retryable);
+   return;
+  }
+  const cancellation = await env.DB.prepare("SELECT cancel_requested FROM workflow_executions WHERE id=? AND status='running'").bind(job.id).first<{cancel_requested:number}>();
+  if (cancellation?.cancel_requested) {
+   await env.DB.prepare(`UPDATE workflow_node_runs SET status='skipped',error_message='Execution cancelled.',finished_at=${stamp} WHERE execution_id=? AND node_id=?`).bind(job.id,node.id).run();
+   await env.DB.prepare(`UPDATE workflow_executions SET status='cancelled',finished_at=${stamp},claimed_at=NULL WHERE id=? AND status='running'`).bind(job.id).run();
    return;
   }
   const result = await upstream.json() as {choices?:{message?:{content?:unknown}}[]};
