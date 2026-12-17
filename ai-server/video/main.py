@@ -1,9 +1,8 @@
 import hmac
+import json
 import logging
 import os
 import secrets
-import mimetypes
-import re
 import sqlite3
 import threading
 import time
@@ -592,7 +591,7 @@ async def assemble_media_request(
     with db() as conn:
         conn.execute(
             "INSERT INTO media_outputs(id,owner_id,path,metadata_json,created_at) VALUES(?,?,?,?,?)",
-            (output_id, owner, str(output_path), __import__("json").dumps(metadata), now),
+            (output_id, owner, str(output_path), json.dumps(metadata), now),
         )
     return JSONResponse({"output": {**metadata, "content_url": f"/v1/media/outputs/{output_id}/content"}},
                         status_code=201, headers={"Cache-Control": "no-store"})
