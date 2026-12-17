@@ -6,6 +6,8 @@ const html = read("../ai.html");
 const worker = read("../worker/index.ts");
 const gateway = read("../ai-server/gateway/main.py");
 const compose = read("../ai-server/docker-compose.yml");
+const videoEnv = read("../ai-server/.env.example");
+const videoSmoke = read("../ai-server/smoke_test_video.py");
 const home = read("../index.html");
 const wrangler = read("../wrangler.jsonc");
 const queue = read("../worker/workflow-queue.ts");
@@ -71,3 +73,7 @@ assert(archive.includes("stored.size !== sizeBytes"), "R2 archive must verify st
 assert(archive.includes("object.customMetadata?.owner_uid !== ownerUid"), "R2 downloads must verify object ownership metadata.");
 assert(archiveMigration.includes("PRIMARY KEY(owner_uid, output_id)") && archiveMigration.includes("object_key TEXT NOT NULL UNIQUE"), "D1 archive index must enforce owner-scoped unique media records.");
 console.log("OMNI durable media archive checks passed.");
+
+assert(videoEnv.includes("OMNI_VIDEO_TOKEN=") && videoEnv.includes("OMNI_MODEL_TOKEN="), "GPU environment template must define separate model and video secrets.");
+assert(compose.includes('profiles: ["video"]') && compose.includes("OMNI_VIDEO_TOKEN"), "Docker Compose must provide the private GPU video service.");
+assert(videoSmoke.includes("/v1/videos") && videoSmoke.includes("ffprobe") && videoSmoke.includes("sha256"), "GPU smoke test must generate, inspect, and hash a real MP4.");
