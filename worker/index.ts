@@ -85,8 +85,14 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
   const ip=request.headers.get("CF-Connecting-IP")||"unknown";
   const allowance=await env.AI_RATE_LIMITER.limit({key:"video-ip:"+ip});
   if(!allowance.success)return json({error:"Video generation limit reached for this network. Try again later."},429);
-  accessToken=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
-  ownerId=await videoOwnerId(accessToken);
+  const existingCapability=request.headers.get("X-OMNI-Video-Token")||"";
+  if(/^[a-f0-9]{64}$/.test(existingCapability)){
+   accessToken=existingCapability;
+   ownerId=await videoOwnerId(accessToken);
+  }else{
+   accessToken=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+   ownerId=await videoOwnerId(accessToken);
+  }
   target=base+"/v1/videos";
   body=JSON.stringify({prompt:input.prompt.trim(),...(input.seed===undefined?{}:{seed:input.seed})});
  }else{
@@ -129,13 +135,13 @@ async function handleVideo(request:Request,env:Env):Promise<Response>{
  }
 }
 
-async function handleMedia(request:Request,env:Env,user:Auth):Promise<Response>{
+async function handleMedia(request:Request,env:Env,ownerId:string):Promise<Response>{
  const base=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
  const token=env.OMNI_VIDEO_TOKEN;
  if(!base||!token||!base.startsWith("https://"))return json({error:"Private OMNI Media service is not configured."},503);
  const path=new URL(request.url).pathname;
  let target:string,method=request.method,body:ArrayBuffer|string|undefined;
- const headers:Record<string,string>={"Authorization":"Bearer "+token,"X-OMNI-User-ID":user.uid};
+ const headers:Record<string,string>={"Authorization":"Bearer "+token,"X-OMNI-User-ID":ownerId};
  if(path==="/api/media/assets"&&method==="POST"){
   const length=Number(request.headers.get("content-length")||0);
   if(length>50*1024*1024)return json({error:"Audio asset exceeds the 50 MB upload limit."},413);
@@ -182,9 +188,9 @@ async function handle(request:Request,env:Env):Promise<Response>{
  if(path==="/api/videos"&&request.method==="POST")return handleVideo(request,env);
  if(path.startsWith("/api/videos/"))return handleVideo(request,env);
  if(path.startsWith("/api/media/")){
-  const mediaUser=await authenticate(request,env);
-  if(!mediaUser)return json({error:"Authentication required"},401);
-  return handleMedia(request,env,mediaUser);
+  const capability=request.headers.get("X-OMNI-Video-Token")||"";
+  if(!/^[a-f0-9]{64}$/.test(capability))return json({error:"A valid private media access token is required."},401);
+  return handleMedia(request,env,await videoOwnerId(capability));
  }
  const user=await authenticate(request,env);if(!user)return json({error:"Authentication required"},401);
  await ensureProfile(env,user);
