@@ -58,3 +58,17 @@ Then open `https://YOUR-OMNI-WEBSITE/ai.html` and send a prompt. The AI status i
 - The Worker limits request size and model output length; the gateway independently validates the shared secret, message count, content size, and generation limits.
 - Monitor GPU memory, request volume, and server logs. Scale GPU capacity before increasing concurrency.
 - This deployment is not free to run: the model weights are open, but GPU hosting, electricity, storage, and bandwidth may cost money.
+
+## Live deployment smoke test
+
+After the GPU stack is running and the gateway is reachable over HTTPS, verify the actual model—not only the container health endpoint:
+
+```sh
+export OMNI_GATEWAY_URL="https://ai-origin.example.com"
+read -rsp "Gateway token: " OMNI_MODEL_TOKEN; echo
+export OMNI_MODEL_TOKEN
+python3 smoke_test.py
+unset OMNI_MODEL_TOKEN
+```
+
+The script checks gateway/model readiness, confirms that missing bearer credentials are rejected with HTTP 401, then sends a real prompt and verifies a non-empty completion. It never prints the secret or response content. Run it from a trusted machine; do not commit the token or place it in browser JavaScript.
