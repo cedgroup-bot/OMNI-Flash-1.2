@@ -16,7 +16,17 @@ async function authenticate(request:Request,env:Env):Promise<Auth|null>{
 async function ensureProfile(env:Env,user:Auth){
  await env.DB.prepare("INSERT INTO user_profiles(uid,email) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET email=excluded.email,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(user.uid,user.email).run();
 }
-async function handleAi(request:Request,env:Env):Promise<Response>{
+
+type FlowNode={id:string;type:string;config?:Record<string,unknown>};
+type FlowEdge={from:string;to:string};
+function orderFlow(nodes:FlowNode[],edges:FlowEdge[]):FlowNode[]|null{
+ const byId=new Map(nodes.map(n=>[n.id,n])),degree=new Map(nodes.map(n=>[n.id,0])),next=new Map(nodes.map(n=>[n.id,[] as string[]]));
+ for(const edge of edges){if(!byId.has(edge.from)||!byId.has(edge.to)||edge.from===edge.to)return null;next.get(edge.from)!.push(edge.to);degree.set(edge.to,degree.get(edge.to)!+1);}
+ const ready=nodes.filter(n=>degree.get(n.id)===0).map(n=>n.id),ordered:FlowNode[]=[];
+ while(ready.length){const current=ready.shift()!;ordered.push(byId.get(current)!);for(const target of next.get(current)!){degree.set(target,degree.get(target)!-1);if(degree.get(target)===0)ready.push(target);}}
+ return ordered.length===nodes.length?ordered:null;
+}
+\nasync function handleAi(request:Request,env:Env):Promise<Response>{
  const ip=request.headers.get("CF-Connecting-IP")||"unknown";
  const allowance=await env.AI_RATE_LIMITER.limit({key:ip});
  if(!allowance.success)return json({error:"AI request limit reached. Please wait one minute and try again."},429);
@@ -85,6 +95,7 @@ async function handle(request:Request,env:Env):Promise<Response>{
    const e=edge as {from?:unknown;to?:unknown};
    if(typeof e.from!=="string"||typeof e.to!=="string"||!nodeIds.has(e.from)||!nodeIds.has(e.to)||e.from===e.to)return json({error:"Workflow edges must connect two different existing nodes."},400);
   }
+  if(!orderFlow(definition.nodes as FlowNode[],definition.edges as FlowEdge[]))return json({error:"Workflow graph contains a cycle or invalid dependency."},400);
   const flowId=id();
   await env.DB.prepare("INSERT INTO workflows(id,owner_uid,name,description,definition_json) VALUES(?,?,?,?,?)").bind(flowId,user.uid,body.name.trim(),body.description,serialized).run();
   return json({workflow:{id:flowId,name:body.name.trim(),description:body.description,definition:body.definition,version:1}},201);
@@ -100,7 +111,43 @@ async function handle(request:Request,env:Env):Promise<Response>{
    const rows=await env.DB.prepare("SELECT id,status,error_code,error_message,started_at,finished_at,created_at FROM workflow_executions WHERE workflow_id=? AND owner_uid=? ORDER BY created_at DESC LIMIT 50").bind(flowId,user.uid).all();
    return json({executions:rows.results});
   }
-  if(sub==="run"&&request.method==="POST")return json({error:"Workflow executor is not deployed yet. The workflow is saved, but no nodes have been run.",code:"WORKFLOW_EXECUTOR_UNAVAILABLE"},503);
+  if(sub==="run"&&request.method==="POST"){
+   const body=await request.json().catch(()=>null) as {input?:unknown}|null;
+   const input=body?.input??{};
+   if(!input||typeof input!=="object"||Array.isArray(input)||JSON.stringify(input).length>16000)return json({error:"Execution input must be a JSON object up to 16 KB."},400);
+   const definition=JSON.parse(flow.definition_json) as {nodes:FlowNode[];edges:FlowEdge[]};
+   if(!Array.isArray(definition.nodes)||definition.nodes.length>10||!Array.isArray(definition.edges))return json({error:"This executor currently accepts up to 10 nodes."},400);
+   const ordered=orderFlow(definition.nodes,definition.edges);
+   if(!ordered)return json({error:"Workflow graph contains a cycle or invalid dependency."},400);
+   const unsupported=ordered.find(node=>node.type!=="llm.generate");
+   if(unsupported)return json({error:"This execution version supports llm.generate only. Video and media nodes require their dedicated services.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
+   const inferenceUrl=env.OMNI_INFERENCE_URL?.replace(/\\/+$/, ""),inferenceToken=env.OMNI_INFERENCE_TOKEN;
+   if(!inferenceUrl||!inferenceToken)return json({error:"OMNI self-hosted inference is not configured. No workflow was executed.",code:"INFERENCE_NOT_CONFIGURED"},503);
+   const ip=request.headers.get("CF-Connecting-IP")||user.uid;
+   const allowance=await env.AI_RATE_LIMITER.limit({key:"flow:"+ip});
+   if(!allowance.success)return json({error:"Workflow execution limit reached. Try again in one minute."},429);
+   const executionId=id();
+   await env.DB.prepare("INSERT INTO workflow_executions(id,workflow_id,owner_uid,status,input_json,started_at) VALUES(?,?,?,'running',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(executionId,flowId,user.uid,JSON.stringify(input)).run();
+   const outputs:Record<string,unknown>={};
+   try{
+    for(const node of ordered){
+     const prompt=node.config?.prompt;
+     if(typeof prompt!=="string"||!prompt.trim()||prompt.length>12000)throw new Error("Node "+node.id+" requires a prompt of 1–12,000 characters.");
+     const upstream=await fetch(inferenceUrl+"/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+inferenceToken,"Content-Type":"application/json"},body:JSON.stringify({model:"omni-core",messages:[{role:"system",content:"You are an execution node in the OMNI workflow engine. Return the requested result directly."},{role:"user",content:prompt+"\\n\\nWorkflow input: "+JSON.stringify(input)+"\\n\\nPrevious node outputs: "+JSON.stringify(outputs)}],max_tokens:900,temperature:0.7,stream:false})});
+     if(!upstream.ok)throw new Error("Inference service returned HTTP "+upstream.status+" for node "+node.id+".");
+     const result=await upstream.json() as {choices?:{message?:{content?:unknown}}[]};
+     const content=result.choices?.[0]?.message?.content;
+     if(typeof content!=="string")throw new Error("Inference service returned no text for node "+node.id+".");
+     outputs[node.id]={text:content};
+    }
+    await env.DB.prepare("UPDATE workflow_executions SET status='succeeded',output_json=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_uid=?").bind(JSON.stringify(outputs),executionId,user.uid).run();
+    return json({execution:{id:executionId,status:"succeeded",outputs}},200);
+   }catch(error){
+    const message=error instanceof Error?error.message:"Workflow execution failed.";
+    await env.DB.prepare("UPDATE workflow_executions SET status='failed',error_code='NODE_EXECUTION_FAILED',error_message=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_uid=?").bind(message.slice(0,500),executionId,user.uid).run();
+    return json({execution:{id:executionId,status:"failed",error:message,completed_nodes:Object.keys(outputs),outputs}},502);
+   }
+  }
  }
  if(path==="/api/workspaces"&&request.method==="GET"){
   const rows=await env.DB.prepare("SELECT w.id,w.name,w.description,w.owner_uid FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_uid=? ORDER BY w.created_at DESC").bind(user.uid).all();
