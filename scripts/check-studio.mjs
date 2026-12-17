@@ -21,14 +21,14 @@ function validateHtml(html, label) {
   assert(html.includes('id="testMode"'), label + ": test mode control missing");
   assert(html.includes("aspect_ratio:ratioEl.value"), label + ": aspect ratio option missing");
   assert(html.includes("seconds:Number(durationEl.value)"), label + ": duration option missing");
-  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert(scripts.length === 1, label + ": expected exactly one inline application script");
   new Script(scripts[0][1], { filename: label + "/studio-inline.js" });
-  const ids = new Set([...html.matchAll(/\\bid=["']([^"']+)["']/g)].map((match) => match[1]));
-  const selectors = [...scripts[0][1].matchAll(/\\$\\(["']([^"']+)["']\\)/g)].map((match) => match[1]);
+  const ids = new Set([...html.matchAll(/\bid=["']([^"']+)["']/g)].map((match) => match[1]));
+  const selectors = [...scripts[0][1].matchAll(/\$\(["']([^"']+)["']\)/g)].map((match) => match[1]);
   const missing = [...new Set(selectors)].filter((id) => !ids.has(id));
   assert(missing.length === 0, label + ": missing DOM IDs: " + missing.join(", "));
-  assert(!/gemini|openrouter|generativelanguage\\.googleapis\\.com/i.test(html), label + ": retired provider reference remains");
+  assert(!/gemini|openrouter|generativelanguage\.googleapis\.com/i.test(html), label + ": retired provider reference remains");
   assert(!/AIza[0-9A-Za-z_-]{30,}/.test(html), label + ": possible hard-coded Google API key detected");
   assert(!/sk-or-v1-[0-9a-f]{20,}/i.test(html), label + ": possible hard-coded OpenRouter key detected");
   assert(!/api[_-]?key|secret[_-]?key/i.test(html), label + ": unexpected API-key configuration text remains");
