@@ -302,5 +302,110 @@ class VideoApiRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(row)
 
 
+    async def test_media_inspection_is_owner_scoped(self):
+        created = await self.submit(owner="owner-a")
+        job_id = created.json()["id"]
+        source = video.OUTPUT_DIR / f"{job_id}.mp4"
+        source.write_bytes(b"fake-video-content" * 100)
+        with video.db() as conn:
+            conn.execute(
+                "UPDATE video_jobs SET status='succeeded', output_path=? WHERE id=?",
+                (str(source), job_id),
+            )
+        metadata = {"has_video": True, "duration_seconds": 5.0, "video": {"codec": "h264"}}
+        with patch.object(video, "inspect_media", return_value=metadata):
+            allowed = await self.client.post(
+                "/v1/media/inspect", headers=self.headers(),
+                json={"video_job_id": job_id},
+            )
+            denied = await self.client.post(
+                "/v1/media/inspect", headers=self.headers("owner-b"),
+                json={"video_job_id": job_id},
+            )
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.json()["metadata"], metadata)
+        self.assertEqual(denied.status_code, 404)
+
+    async def test_audio_asset_upload_persists_owner_scoped_file(self):
+        wav = b"RIFF" + (36).to_bytes(4, "little") + b"WAVE" + b"fmt " + b"\x00" * 40
+        with patch.object(video, "inspect_media", return_value={"has_audio": True, "duration_seconds": 2.0}):
+            response = await self.client.post(
+                "/v1/media/assets",
+                headers={**self.headers(), "Content-Type": "audio/wav", "X-OMNI-Asset-Name": "narration.wav"},
+                content=wav,
+            )
+        self.assertEqual(response.status_code, 201)
+        asset_id = response.json()["id"]
+        with video.db() as conn:
+            row = conn.execute(
+                "SELECT owner_id, filename, media_type, size_bytes FROM media_assets WHERE id=?",
+                (asset_id,),
+            ).fetchone()
+        self.assertEqual(row["owner_id"], "owner-a")
+        self.assertEqual(row["filename"], "narration.wav")
+        self.assertEqual(row["size_bytes"], len(wav))
+
+    async def test_audio_upload_rejects_mismatched_file_signature(self):
+        response = await self.client.post(
+            "/v1/media/assets",
+            headers={**self.headers(), "Content-Type": "audio/wav"},
+            content=b"not-a-wave-file" * 4,
+        )
+        self.assertEqual(response.status_code, 400)
+
+    async def test_mp4_assembly_persists_output_and_enforces_owner(self):
+        created = await self.submit(owner="owner-a")
+        job_id = created.json()["id"]
+        source = video.OUTPUT_DIR / f"{job_id}.mp4"
+        source.write_bytes(b"fake-video-content" * 100)
+        with video.db() as conn:
+            conn.execute(
+                "UPDATE video_jobs SET status='succeeded', output_path=? WHERE id=?",
+                (str(source), job_id),
+            )
+
+        def fake_assemble(scenes, output_path, audio_path=None, **kwargs):
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(b"assembled-mp4-content" * 100)
+            return {
+                "id": output_path.stem, "filename": output_path.name,
+                "path": str(output_path), "duration_seconds": 9.5,
+                "size_bytes": output_path.stat().st_size,
+                "video": {"codec": "h264", "width": 1280, "height": 720},
+                "audio": None, "scene_count": len(scenes),
+                "transition": kwargs["transition"],
+                "transition_seconds": kwargs["transition_seconds"],
+                "validated": True,
+            }
+
+        with patch.object(video, "assemble_mp4", side_effect=fake_assemble) as assemble:
+            response = await self.client.post(
+                "/v1/media/assemble", headers=self.headers(),
+                json={"scenes": [{"video_job_id": job_id}], "transition": "dissolve",
+                      "transition_seconds": 0.75},
+            )
+        self.assertEqual(response.status_code, 201)
+        output = response.json()["output"]
+        self.assertTrue(output["validated"])
+        self.assertEqual(output["scene_count"], 1)
+        self.assertEqual(assemble.call_args.kwargs["transition"], "dissolve")
+        with video.db() as conn:
+            stored = conn.execute(
+                "SELECT owner_id FROM media_outputs WHERE id=?",
+                (output["id"],),
+            ).fetchone()
+        self.assertEqual(stored["owner_id"], "owner-a")
+        denied = await self.client.get(
+            f"/v1/media/outputs/{output['id']}/content",
+            headers=self.headers("owner-b"),
+        )
+        allowed = await self.client.get(
+            f"/v1/media/outputs/{output['id']}/content",
+            headers=self.headers("owner-a"),
+        )
+        self.assertEqual(denied.status_code, 404)
+        self.assertEqual(allowed.status_code, 200)
+        self.assertIn(b"assembled-mp4-content", allowed.content)
+
 if __name__ == "__main__":
     unittest.main()
