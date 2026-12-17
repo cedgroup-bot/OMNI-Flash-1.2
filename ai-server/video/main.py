@@ -145,6 +145,21 @@ def cleanup_expired_jobs() -> int:
                         continue
             conn.execute("DELETE FROM video_jobs WHERE id=?", (row["id"],))
             removed += 1
+        # Keep media asset/output metadata until its durable file is safely removed.
+        for table, root in (("media_assets", (OUTPUT_DIR / "assets").resolve()),
+                            ("media_outputs", (OUTPUT_DIR / "assembled").resolve())):
+            rows = conn.execute(f"SELECT id, path FROM {table} WHERE created_at < ?", (cutoff,)).fetchall()
+            for row in rows:
+                candidate = Path(row["path"]).resolve()
+                if candidate.parent != root:
+                    continue
+                try:
+                    candidate.unlink(missing_ok=True)
+                except OSError:
+                    logger.exception("Could not delete expired %s file %s", table, row["id"])
+                    continue
+                conn.execute(f"DELETE FROM {table} WHERE id=?", (row["id"],))
+                removed += 1
     return removed
 
 
@@ -209,6 +224,9 @@ def generate_video(prompt: str, seed: int, destination: Path, job_id: str) -> No
     export_to_video(frames, str(destination), fps=FPS)
     if not destination.is_file() or destination.stat().st_size < 1024:
         raise RuntimeError("Video encoder did not produce a valid MP4.")
+    metadata = inspect_media(destination)
+    if not metadata["has_video"] or metadata["duration_seconds"] < 1:
+        raise RuntimeError("Generated video failed FFprobe stream and duration validation.")
 
 
 def claim_next() -> sqlite3.Row | None:
