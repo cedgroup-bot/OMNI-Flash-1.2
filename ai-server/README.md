@@ -53,7 +53,7 @@ Then open `https://YOUR-OMNI-WEBSITE/ai.html` and send a prompt. The AI status i
 
 ## Security and operating notes
 
-- Add a Cloudflare rate-limiting rule for `POST /api/ai/chat` before making the endpoint public. The model server consumes GPU resources and must not be left open to unlimited anonymous requests.
+- The Worker uses a Cloudflare Rate Limiting binding set to 8 requests per minute per client IP per Cloudflare location. Cloudflare documents this as approximate and location-local; mobile users behind a shared carrier IP can share the allowance. It is an abuse-control guard, not a strict global quota.
 - Keep the origin proxied through Cloudflare, require HTTPS, and do not expose the vLLM port.
 - The Worker limits request size and model output length; the gateway independently validates the shared secret, message count, content size, and generation limits.
 - Monitor GPU memory, request volume, and server logs. Scale GPU capacity before increasing concurrency.
