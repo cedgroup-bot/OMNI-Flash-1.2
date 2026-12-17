@@ -234,7 +234,7 @@ async function handle(request:Request,env:Env):Promise<Response>{
    if(unsupported)return json({error:"This executor supports LLM, video generation, media inspection, and media assembly nodes.",code:"NODE_SERVICE_UNAVAILABLE",node_id:unsupported.id,node_type:unsupported.type},503);
    if(ordered.some(node=>["llm.generate","video.generate"].includes(node.type)&&(typeof node.config?.prompt!=="string"||!(node.config.prompt as string).trim()||(node.config.prompt as string).length>12000)))return json({error:"Every generation node requires a prompt of 1–12,000 characters."},400);
    if(ordered.some(node=>node.type==="llm.generate")&&(!env.OMNI_INFERENCE_URL||!env.OMNI_INFERENCE_TOKEN))return json({error:"OMNI self-hosted inference is not configured. No workflow was queued.",code:"INFERENCE_NOT_CONFIGURED"},503);
-   if(ordered.some(node=>node.type==="video.generate")&&(!env.OMNI_VIDEO_URL?.startsWith("https://")||!env.OMNI_VIDEO_TOKEN))return json({error:"Private OMNI Video GPU service is not configured. No workflow was queued.",code:"VIDEO_NOT_CONFIGURED"},503);
+   if(ordered.some(node=>["video.generate","media.inspect","media.assemble"].includes(node.type))&&(!env.OMNI_VIDEO_URL?.startsWith("https://")||!env.OMNI_VIDEO_TOKEN))return json({error:"Private OMNI Video GPU service is not configured. No workflow was queued.",code:"VIDEO_NOT_CONFIGURED"},503);
    const ip=request.headers.get("CF-Connecting-IP")||user.uid;
    const allowance=await env.AI_RATE_LIMITER.limit({key:"flow:"+ip});
    if(!allowance.success)return json({error:"Workflow execution limit reached. Try again in one minute."},429);
