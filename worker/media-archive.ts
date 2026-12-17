@@ -72,7 +72,9 @@ export async function getArchivedMediaResponse(
  ).bind(ownerUid, outputId).first<{object_key:string;size_bytes:number;sha256:string}>();
  if (!record) return null;
  const object = await env.MEDIA_ARCHIVE.get(record.object_key);
- if (!object) return null;
+ if (!object || object.customMetadata?.owner_uid !== ownerUid || object.customMetadata?.output_id !== outputId) return null;
+ if (record.sha256 && object.customMetadata?.sha256 !== record.sha256) return null;
+ if (record.size_bytes > 0 && object.size !== record.size_bytes) return null;
  return new Response(object.body, {
   status: 200,
   headers: {
