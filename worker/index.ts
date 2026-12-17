@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string }
+interface Env { DB:D1Database; ASSETS:Fetcher; FIREBASE_PROJECT_ID?:string; OMNI_INFERENCE_URL?:string; OMNI_INFERENCE_TOKEN?:string }
 interface Auth { uid:string; email:string }
 const firebaseKeys=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
@@ -16,9 +16,44 @@ async function authenticate(request:Request,env:Env):Promise<Auth|null>{
 async function ensureProfile(env:Env,user:Auth){
  await env.DB.prepare("INSERT INTO user_profiles(uid,email) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET email=excluded.email,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(user.uid,user.email).run();
 }
+async function handleAi(request:Request,env:Env):Promise<Response>{
+ const url=env.OMNI_INFERENCE_URL?.replace(/\/+$/,"");
+ const token=env.OMNI_INFERENCE_TOKEN;
+ if(!url||!token)return json({error:"OMNI Core is not connected to its private model server yet. The self-hosted inference host must be deployed and connected."},503);
+ const contentLength=Number(request.headers.get("content-length")||0);
+ if(contentLength>65536)return json({error:"Request is too large."},413);
+ const body=await request.json().catch(()=>null) as {messages?:unknown;max_tokens?:unknown;temperature?:unknown}|null;
+ if(!body||!Array.isArray(body.messages)||body.messages.length<1||body.messages.length>40)return json({error:"Provide between 1 and 40 chat messages."},400);
+ const messages:{role:string;content:string}[]=[];
+ for(const message of body.messages){
+  if(!message||typeof message!=="object")return json({error:"Invalid chat message."},400);
+  const item=message as {role?:unknown;content?:unknown};
+  if(!["system","user","assistant"].includes(String(item.role))||typeof item.content!=="string"||!item.content.trim()||item.content.length>12000)return json({error:"Each message needs a valid role and 1–12,000 characters."},400);
+  messages.push({role:String(item.role),content:item.content});
+ }
+ const maxTokens=Math.max(32,Math.min(Number(body.max_tokens)||900,1200));
+ const temperature=Math.max(0,Math.min(Number(body.temperature)||0.7,1.2));
+ try{
+  const upstream=await fetch(url+"/v1/chat/completions",{
+   method:"POST",
+   headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},
+   body:JSON.stringify({model:"omni-core",messages,max_tokens:maxTokens,temperature,stream:false})
+  });
+  if(!upstream.ok){
+   console.error("OMNI inference gateway returned",upstream.status);
+   return json({error:upstream.status===401?"OMNI model gateway credentials are invalid.":"OMNI model server could not complete the request."},502);
+  }
+  return new Response(upstream.body,{status:200,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
+ }catch(error){
+  console.error("OMNI inference request failed",error);
+  return json({error:"OMNI model server is unreachable. Check the self-hosted inference gateway."},502);
+ }
+}
 async function handle(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url),path=url.pathname;
  if(path==="/api/health"&&request.method==="GET")return json({status:"ok",service:"omni-flash-12",timestamp:new Date().toISOString()});
+ if(path==="/api/ai/health"&&request.method==="GET")return json({status:env.OMNI_INFERENCE_URL&&env.OMNI_INFERENCE_TOKEN?"configured":"setup_required",model:"omni-core"});
+ if(path==="/api/ai/chat"&&request.method==="POST")return handleAi(request,env);
  if(!path.startsWith("/api/"))return env.ASSETS.fetch(request);
  const user=await authenticate(request,env);if(!user)return json({error:"Authentication required"},401);
  await ensureProfile(env,user);
