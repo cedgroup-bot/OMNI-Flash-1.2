@@ -16,6 +16,20 @@
       "migrations_dir": "migrations"
     }
   ],
-  "vars": { "FIREBASE_PROJECT_ID": "omni-1-2-6502c" },
-  "observability": { "enabled": true }
+  "vars": {
+    "FIREBASE_PROJECT_ID": "omni-1-2-6502c"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "ratelimits": [
+    {
+      "name": "AI_RATE_LIMITER",
+      "namespace_id": "12012",
+      "simple": {
+        "limit": 8,
+        "period": 60
+      }
+    }
+  ]
 }
