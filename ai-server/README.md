@@ -108,9 +108,9 @@ Apply D1 migration `0002_media_archive.sql` before deploying the Worker. Do not 
 
 The video service stores job metadata in SQLite and generated clips, narration assets, and assembled MP4 files under the Docker named volume `video-data`. The named volume survives normal container recreation and image upgrades; do not run `docker compose down -v` unless you intentionally want to delete all stored media.
 
-The default retention period is 30 days (`OMNI_VIDEO_JOB_RETENTION_SECONDS=2592000`). Expired files are removed by the service cleanup task. Set a larger value to retain media longer; this local-volume configuration is persistent but is not a backup or multi-region archive. For disaster recovery, stop writes and back up the `video-data` volume, including the SQLite database and its WAL files, together with the media directory. A future object-storage adapter can provide off-host archival and lifecycle policies.
+The default retention period is 30 days (`OMNI_VIDEO_JOB_RETENTION_SECONDS=2592000`). Expired files are removed by the service cleanup task. Set a larger value to retain media longer; the local volume is persistent but is not itself a backup. When the R2 binding is active, assembled MP4s are also stored off-host and can be downloaded after the GPU host's local copy expires. Until R2 is enabled and the Studio reports `Durable R2 archive verified`, back up the `video-data` volume, including the SQLite database and its WAL files, together with the media directory.
 
-Every assembled MP4 is probed after FFmpeg finishes and receives a SHA-256 digest in its metadata. A successful assembly means the MP4 passed stream and duration validation; it does not mean an off-host backup exists.
+Every assembled MP4 is probed after FFmpeg finishes and receives a SHA-256 digest in its metadata. A successful assembly means the MP4 passed stream and duration validation. An off-host copy exists only when the response reports `archive_status: archived`.
 
 ## Live deployment smoke test
 
