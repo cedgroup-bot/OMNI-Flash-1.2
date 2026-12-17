@@ -22,7 +22,7 @@ function validateHtml(html, label) {
   const missing = [...new Set(selectors)].filter((id) => !ids.has(id));
   assert(missing.length === 0, label + ": missing DOM IDs: " + missing.join(", "));
   assert(!html.includes("x-goog-api-key"), label + ": Gemini credentials must stay server-side");
-  assert(html.includes("openrouter/free") && html.includes("openrouter.ai/api/v1/chat/completions"), label + ": OpenRouter free text assistant missing");
+  assert(html.includes("openrouter/free") && html.includes('const OPENROUTER_API="/api/openrouter"'), label + ": OpenRouter free text assistant missing");
   assert(!html.includes("omni_openrouter_api_key"), label + ": OpenRouter key must not be stored in browser");
   const requiredAssistantIds = [
     "assistantTask", "assistantNotes", "assistantRun", "assistantStatus",
