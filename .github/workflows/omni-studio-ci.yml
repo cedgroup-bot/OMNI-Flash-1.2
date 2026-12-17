@@ -1,0 +1,41 @@
+name: OMNI Studio CI
+
+on:
+  pull_request:
+    branches:
+      - feat/gemini-omni-studio-v3
+  push:
+    branches:
+      - feat/puter-video-generator
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omni-studio-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package.json
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript and Vite production build
+        run: npm run build
+
+      - name: Validate Puter.js video studio
+        run: npm run test:studio
