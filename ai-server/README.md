@@ -59,6 +59,14 @@ Then open `https://YOUR-OMNI-WEBSITE/ai.html` and send a prompt. The AI status i
 - Monitor GPU memory, request volume, and server logs. Scale GPU capacity before increasing concurrency.
 - This deployment is not free to run: the model weights are open, but GPU hosting, electricity, storage, and bandwidth may cost money.
 
+## Media storage and retention
+
+The video service stores job metadata in SQLite and generated clips, narration assets, and assembled MP4 files under the Docker named volume `video-data`. The named volume survives normal container recreation and image upgrades; do not run `docker compose down -v` unless you intentionally want to delete all stored media.
+
+The default retention period is 30 days (`OMNI_VIDEO_JOB_RETENTION_SECONDS=2592000`). Expired files are removed by the service cleanup task. Set a larger value to retain media longer; this local-volume configuration is persistent but is not a backup or multi-region archive. For disaster recovery, stop writes and back up the `video-data` volume, including the SQLite database and its WAL files, together with the media directory. A future object-storage adapter can provide off-host archival and lifecycle policies.
+
+Every assembled MP4 is probed after FFmpeg finishes and receives a SHA-256 digest in its metadata. A successful assembly means the MP4 passed stream and duration validation; it does not mean an off-host backup exists.
+
 ## Live deployment smoke test
 
 After the GPU stack is running and the gateway is reachable over HTTPS, verify the actual model—not only the container health endpoint:
