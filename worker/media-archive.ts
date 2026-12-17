@@ -47,12 +47,14 @@ export async function archiveMediaOutput(
  }
  const sha256 = typeof metadata.sha256 === "string" && /^[a-f0-9]{64}$/i.test(metadata.sha256)
   ? metadata.sha256.toLowerCase() : "";
- const sizeBytes = typeof metadata.size_bytes === "number" && Number.isSafeInteger(metadata.size_bytes) && metadata.size_bytes >= 0
+ const sizeBytes = typeof metadata.size_bytes === "number" && Number.isSafeInteger(metadata.size_bytes) && metadata.size_bytes > 0
   ? metadata.size_bytes : 0;
- await env.MEDIA_ARCHIVE.put(key, source.body, {
+ if (!sha256 || !sizeBytes) throw new Error("The MP4 is missing valid size or SHA-256 metadata; it cannot be archived safely.");
+ const stored = await env.MEDIA_ARCHIVE.put(key, source.body, {
   httpMetadata: { contentType: "video/mp4" },
   customMetadata: { owner_uid: ownerUid, output_id: outputId, sha256, size_bytes: String(sizeBytes) }
  });
+ if (stored.size !== sizeBytes) throw new Error("R2 archive size does not match the validated MP4 size.");
  await env.DB.prepare(
   "INSERT INTO media_archive(owner_uid,output_id,object_key,sha256,size_bytes,content_type) VALUES(?,?,?,?,?,'video/mp4') ON CONFLICT(owner_uid,output_id) DO UPDATE SET object_key=excluded.object_key,sha256=excluded.sha256,size_bytes=excluded.size_bytes,content_type=excluded.content_type"
  ).bind(ownerUid, outputId, key, sha256, sizeBytes).run();
