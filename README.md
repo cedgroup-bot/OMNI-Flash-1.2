@@ -31,4 +31,4 @@ npm run build
 npm run test:ai
 ```
 
-The existing authenticated Worker workspace API remains protected by Firebase token verification. The new AI chat route is intentionally separate from workspace authentication; protect public inference usage with Cloudflare rate limiting and keep the origin gateway token private.
+The existing authenticated Worker workspace API remains protected by Firebase token verification. The new AI chat route is intentionally separate from workspace authentication; The Worker applies an approximate limit of 8 requests per minute per client IP in each Cloudflare location. Shared mobile-network IPs can share this allowance; the limit is an abuse-control guard, not a billing or identity system. Keep the origin gateway token private.
