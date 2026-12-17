@@ -110,7 +110,10 @@ export default function App() {
       ],max_tokens:900,temperature:0.5})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"OMNI script generation failed.");
       const content=data.choices?.[0]?.message?.content;if(typeof content!=="string")throw new Error("OMNI returned no scene script.");
-      const raw=content.trim().replace(/^\`\`\`(?:json)?\s*/i,"").replace(/\s*\`\`\`$/,"");
+      let raw=content.trim();
+      if(raw.startsWith("```json"))raw=raw.slice(7);else if(raw.startsWith("```"))raw=raw.slice(3);
+      if(raw.endsWith("```"))raw=raw.slice(0,-3);
+      raw=raw.trim();
       const parsed=JSON.parse(raw) as SceneScript;
       if(!Array.isArray(parsed.scenes)||parsed.scenes.length<1||parsed.scenes.length>4||parsed.scenes.some(scene=>typeof scene.visual_prompt!=="string"||scene.visual_prompt.trim().length<8||scene.visual_prompt.length>1200))throw new Error("The AI script must contain 1–4 valid scene prompts.");
       setSceneScript(parsed);setSceneJobs([]);setAudioAssetId("");setFinalMedia(null);
