@@ -8,6 +8,8 @@ const gateway = read("../ai-server/gateway/main.py");
 const compose = read("../ai-server/docker-compose.yml");
 const home = read("../index.html");
 const wrangler = read("../wrangler.jsonc");
+const queue = read("../worker/workflow-queue.ts");
+const queueMigration = read("../migrations/0003_workflow_queue.sql");
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -46,3 +48,13 @@ assert(worker.includes("INFERENCE_NOT_CONFIGURED"), "Workflow must not report fa
 assert(worker.includes("status='succeeded'"), "Workflow success state persistence missing.");
 assert(worker.includes("status='failed'"), "Workflow failure state persistence missing.");
 console.log("OMNI Core self-hosted AI checks passed.");
+
+assert(worker.includes('status:\\"queued\\"') || worker.includes("'queued'"), "Workflow run must enqueue rather than execute inline.");
+assert(worker.includes('processWorkflowQueue(env)'), "Scheduled worker must invoke the queue processor.");
+assert(worker.includes('flowMatch[4]==="cancel"'), "Workflow execution cancellation route missing.");
+assert(wrangler.includes('"crons": ["* * * * *"]'), "D1 queue polling Cron Trigger missing.");
+assert(queue.includes("UPDATE workflow_executions SET status='running'") && queue.includes("RETURNING id"), "Queue claim must atomically claim one queued job.");
+assert(queue.includes("AbortSignal.timeout(60000)"), "Model node execution must have a bounded timeout.");
+assert(queue.includes("cancel_requested"), "Queue worker must observe cancellation requests.");
+assert(queue.includes("attempt_count < job.max_attempts"), "Transient retry limit missing.");
+assert(queueMigration.includes("claimed_at") && queueMigration.includes("next_attempt_at") && queueMigration.includes("node_index"), "Queue persistence migration missing lease, retry, and progress state.");
