@@ -64,33 +64,44 @@ async function handleAi(request:Request,env:Env):Promise<Response>{
  }
 }
 
-async function handleVideo(request:Request,env:Env,user:Auth):Promise<Response>{
+async function videoOwnerId(capability:string):Promise<string>{
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(capability));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function handleVideo(request:Request,env:Env):Promise<Response>{
  const base=env.OMNI_VIDEO_URL?.replace(/\/+$/,"");
- const token=env.OMNI_VIDEO_TOKEN;
- if(!base||!token)return json({error:"OMNI Video is not connected to its private GPU service yet.",code:"VIDEO_NOT_CONFIGURED"},503);
+ const serviceToken=env.OMNI_VIDEO_TOKEN;
+ if(!base||!serviceToken)return json({error:"OMNI Video is not connected to its private GPU service yet.",code:"VIDEO_NOT_CONFIGURED"},503);
  if(!base.startsWith("https://"))return json({error:"OMNI_VIDEO_URL must be an HTTPS private tunnel URL."},503);
- let target:string,method=request.method,body:string|undefined;
- const create= new URL(request.url).pathname==="/api/videos";
+ const create=new URL(request.url).pathname==="/api/videos";
+ let ownerId:string,accessToken:string|undefined,target:string,method=request.method,body:string|undefined;
  if(create){
   const raw=await request.text();
   if(raw.length>8192)return json({error:"Video request is too large."},413);
-  const input=JSON.parse(raw||"null") as {prompt?:unknown;seed?:unknown}|null;
+  let input:{prompt?:unknown;seed?:unknown}|null;
+  try{input=JSON.parse(raw||"null") as {prompt?:unknown;seed?:unknown}|null;}catch{return json({error:"Invalid JSON request."},400);}
   if(!input||typeof input.prompt!=="string"||input.prompt.trim().length<8||input.prompt.length>4000)return json({error:"Prompt must contain 8–4,000 characters."},400);
   if(input.seed!==undefined&&(!Number.isInteger(input.seed)||Number(input.seed)<0||Number(input.seed)>2147483647))return json({error:"Seed must be an integer between 0 and 2,147,483,647."},400);
-  const allowance=await env.AI_RATE_LIMITER.limit({key:"video:"+user.uid});
-  if(!allowance.success)return json({error:"Video generation limit reached. Try again in one minute."},429);
+  const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+  const allowance=await env.AI_RATE_LIMITER.limit({key:"video-ip:"+ip});
+  if(!allowance.success)return json({error:"Video generation limit reached for this network. Try again later."},429);
+  accessToken=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+  ownerId=await videoOwnerId(accessToken);
   target=base+"/v1/videos";
   body=JSON.stringify({prompt:input.prompt.trim(),...(input.seed===undefined?{}:{seed:input.seed})});
  }else{
   const match=new URL(request.url).pathname.match(/^\/api\/videos\/([A-Za-z0-9_-]{16,128})(?:\/(content))?$/);
   if(!match)return json({error:"Not found"},404);
-  target=base+"/v1/videos/"+match[1]+(match[2]?"/content":"");
   if(method!=="GET")return json({error:"Method not allowed"},405);
+  const capability=request.headers.get("X-OMNI-Video-Token")||"";
+  if(!/^[a-f0-9]{64}$/.test(capability))return json({error:"A valid private video access token is required."},401);
+  ownerId=await videoOwnerId(capability);
+  target=base+"/v1/videos/"+match[1]+(match[2]?"/content":"");
  }
  try{
   const upstream=await fetch(target,{
    method,
-   headers:{"Authorization":"Bearer "+token,"X-OMNI-User-ID":user.uid,...(body?{"Content-Type":"application/json"}:{})},
+   headers:{"Authorization":"Bearer "+serviceToken,"X-OMNI-User-ID":ownerId,...(body?{"Content-Type":"application/json"}:{})},
    ...(body?{body}:{})
   });
   if(!upstream.ok){
@@ -99,7 +110,11 @@ async function handleVideo(request:Request,env:Env,user:Auth):Promise<Response>{
    console.error("OMNI video service returned",upstream.status);
    return json({error:upstream.status===401?"OMNI Video service credentials are invalid.":"OMNI Video service could not complete the request."},upstream.status===503?503:502);
   }
-  if(create||!new URL(request.url).pathname.endsWith("/content")){
+  if(create){
+   const job=await upstream.json() as Record<string,unknown>;
+   return json({...job,access_token:accessToken},202);
+  }
+  if(!new URL(request.url).pathname.endsWith("/content")){
    return new Response(upstream.body,{status:upstream.status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
   }
   return new Response(upstream.body,{status:200,headers:{
@@ -120,10 +135,10 @@ async function handle(request:Request,env:Env):Promise<Response>{
  if(path==="/api/ai/health"&&request.method==="GET")return json({status:env.OMNI_INFERENCE_URL&&env.OMNI_INFERENCE_TOKEN?"configured":"setup_required",model:"omni-core"});
  if(path==="/api/ai/chat"&&request.method==="POST")return handleAi(request,env);
  if(!path.startsWith("/api/"))return env.ASSETS.fetch(request);
+ if(path==="/api/videos"&&request.method==="POST")return handleVideo(request,env);
+ if(path.startsWith("/api/videos/"))return handleVideo(request,env);
  const user=await authenticate(request,env);if(!user)return json({error:"Authentication required"},401);
  await ensureProfile(env,user);
- if(path==="/api/videos"&&request.method==="POST")return handleVideo(request,env,user);
- if(path.startsWith("/api/videos/"))return handleVideo(request,env,user);
 
  if(path==="/api/flows"&&request.method==="GET"){
   const rows=await env.DB.prepare("SELECT id,name,description,version,created_at,updated_at FROM workflows WHERE owner_uid=? ORDER BY updated_at DESC").bind(user.uid).all();
