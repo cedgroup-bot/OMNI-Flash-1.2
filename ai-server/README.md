@@ -59,6 +59,23 @@ Then open `https://YOUR-OMNI-WEBSITE/ai.html` and send a prompt. The AI status i
 - Monitor GPU memory, request volume, and server logs. Scale GPU capacity before increasing concurrency.
 - This deployment is not free to run: the model weights are open, but GPU hosting, electricity, storage, and bandwidth may cost money.
 
+## Durable final-video archive (Cloudflare R2)
+
+The Worker includes an optional private R2 archive adapter for assembled MP4s. When the `MEDIA_ARCHIVE` R2 binding is enabled, the Worker streams each completed MP4 from the authenticated private video service into a deterministic owner-scoped object key, then records the object key, SHA-256 digest, and size in D1. Repeated assembly requests use the existing media idempotency key, so an archive retry does not require another video render. Final-video downloads check the owner's R2 archive before falling back to the GPU host's local volume.
+
+To activate the archive, first enable R2 for the Cloudflare account and create a private bucket named `omni-media-archive`. Then add this binding to the root `wrangler.jsonc`:
+
+```json
+"r2_buckets": [
+  {
+    "binding": "MEDIA_ARCHIVE",
+    "bucket_name": "omni-media-archive"
+  }
+]
+```
+
+Apply D1 migration `0002_media_archive.sql` before deploying the Worker. Do not enable public bucket access: downloads are authorized by Firebase identity or the private video capability and the D1 owner record. The R2 bucket is not yet active in this account; Cloudflare currently returns an R2-not-enabled response, so the code safely reports `not_configured` until the bucket binding exists. No R2 subscription or paid resource has been activated automatically.
+
 ## Media storage and retention
 
 The video service stores job metadata in SQLite and generated clips, narration assets, and assembled MP4 files under the Docker named volume `video-data`. The named volume survives normal container recreation and image upgrades; do not run `docker compose down -v` unless you intentionally want to delete all stored media.
